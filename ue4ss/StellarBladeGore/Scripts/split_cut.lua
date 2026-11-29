@@ -18,6 +18,8 @@ local function stage_split_prep(q)
   q.face = face_of(q.pawn, q.mesh)
   q.body2 = clone_of(q.pawn, q.mesh)
   if not q.body2 then log("split skipped: could not clone the body"); return false end
+  M.protect_death_cloth(q.mesh)
+  M.protect_death_cloth(q.body2)
   if cfg().splitRigOff ~= false then
     log(string.format("split: the rig's post-process AnimBP off: hers %s, the copy's %s",
       M.rig(q.mesh, false) and "ok" or "failed", M.rig(q.body2, false) and "ok" or "failed"))

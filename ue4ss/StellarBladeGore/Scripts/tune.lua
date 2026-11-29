@@ -43,7 +43,7 @@ return {
   deathScreen = "delay",       -- when the death screen comes up: "game" as the game puts it (at once), "delay" reviveAt
                                -- seconds into the death, "key" only on Shift+F4 (or holdPad). Shift+F4 shows it early,
                                -- and hides it again (the death held) once it is up
-  fewerGC = true,              -- fewer garbage collection passes: the engine's pass forced as each streamed level goes
+  fewerGC = false,             -- fewer garbage collection passes: the engine's pass forced as each streamed level goes
                                -- out (and its incremental ones while one waits) off, the 61 s timed pass kept; false
                                -- the game's own values back
   customizedRagdoll = false,   -- Customized Ragdoll (Nexus 3884) support (customrag.lua): its death camera instead of
@@ -456,7 +456,7 @@ return {
       -- swinging bone, then the enemy's name and class. With bareHands on, an unarmed downward blow is blunt too
       sharp = { "sword", "blade", "claw", "knife", "axe", "spear", "lance", "scythe", "saw", "sickle", "katana",
         "dagger", "cutter", "spike", "thorn", "lion", "mite", "raven", "tachy", "gorgon", "lurker", "weaponmaster",
-        "behemoth", "hair", "marionette" },
+        "behemoth", "hair", "marionette", "ch_m_na_44_leftweapon", "ch_m_na_44_rightweapon", "clriketb" },
       blunt = { "hammer", "club", "mace", "fist", "punch", "gorilla", "juggernaut", "brute", "exosuit",
         "hunchback", "statue", "bodybag", "lump", "roadblock", "hedgeboar" },
       species = {               -- clawed enemies with no weapon meshes, judged by this name (a bare hand is blunt,

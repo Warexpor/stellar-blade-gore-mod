@@ -138,7 +138,7 @@ local function v(x, y, z) return { X = x, Y = y, Z = z } end
 local ctx2 = { tune = tune, log = ctx.log, try = ctx.try, valid = ctx.valid,
   live_chars = function() return chars end,
   char_at = function(e) return v(100, 0, 100) end,
-  keep = function(o) return { obj = o } end, held = function() return true end,
+  keep = function(o) return { obj = o, addr = o:GetAddress(), t = F.t } end, held = function() return true end,
   newobj = { watch = function() end },
   bosses = {
     tick = function() end, adopted = function() end, died = function() end,
@@ -218,6 +218,19 @@ F.t = F.t + 0.1; E.tick(pawn, herMesh)
 local followed = false
 for i = count + 1, #logs do if logs[i]:find("Eve-bodied story angel", 1, true) then followed = true end end
 check(followed, "a vanished non-angel's reused address can be classified as an angel")
+local blood, cleared = 0, 0
+tune.enemies.enabled = true
+ctx2.gore = {
+  enemy_hit = function(owner) if owner == story:GetAddress() then blood = blood + 1 end end,
+  enemy_gone = function(owner) if owner == story:GetAddress() then cleared = cleared + 1 end end,
+}
+E.notify_death(story, 4)
+F.t = F.t + 0.1; E.tick(pawn, herMesh)
+F.t = F.t + 0.1; E.tick(pawn, herMesh)
+check(blood == 1, "scripted story-angel death makes blood once without a ragdoll")
+chars[1] = nil
+F.t = F.t + 0.1; E.tick(pawn, herMesh)
+check(cleared == 1, "scripted-death blood is cleaned up with its actor")
 E.forget()
 
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end

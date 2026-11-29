@@ -1,7 +1,4 @@
--- A level reload while her arm grows back at a camp rest (Nexus report, 0.5.2: the game crashed resting at a camp
--- with the left arm off). The regrow's matrices are written into her mesh asset, which the new Eve wears: they must be
--- put back as the old Eve is dropped (sbslice "Z"), and the arm, coming back, must not be carried into the new level
--- and cut again there over them
+-- Camp healing waits for ordinary movement. A reset can replace Eve before that happens.
 local F = require("fake")
 local E = require("eve")
 local pawn = E.make(F)
@@ -38,7 +35,7 @@ F.press("F8", "ALT")
 F.run(3, pawn)
 check(F.find("her right arm cut off", at) ~= nil, "Alt+F8: her right arm cut off")
 
--- the camp rest: she sits, the chair's sequence plays, 5 s on the arm starts dissolving back in
+-- She keeps the cut during the camp reset instead of starting a dissolve on the seated pawn.
 local seq = F.obj("Interaction_Camp_Chair", "LevelSequence", {
   GetFullName = function() return "LevelSequence /Game/Sequence/Interaction_Camp_Chair.Interaction_Camp_Chair" end,
 })
@@ -50,9 +47,9 @@ F.classes.LevelSequenceActor = { F.obj("Interaction_Camp_Chair_Actor", "LevelSeq
 local rest = mark()
 E.s.mode = 0
 F.run(6.5, pawn)
-check(F.find("dissolving back in over", rest) ~= nil, "the arm dissolving back in")
+check(F.find("regrow: a camp rest", rest) == nil, "the cut stays while she is seated")
 
--- mid dissolve, the level reloads (the rest's zone reset): the old Eve freed, a new one wearing the same asset
+-- The rest reloaded the level before she stood up.
 local c0 = #F.cmds
 local old = pawn
 pawn = E.make(F)
@@ -66,10 +63,24 @@ E.s.hp = 0.3
 F.run(3, pawn)
 check(F.find("new Eve .* the level reloaded", r0) ~= nil, "the new Eve adopted")
 local z = false
-for i = c0 + 1, #F.cmds do if F.cmds[i].s == "Z" then z = true end end
-check(z, "the regrow's matrices put back on her mesh asset (sbslice Z)")
+for i = c0 + 1, #F.cmds do if F.cmds[i].s:sub(1, 1) == "Z" then z = true end end
+check(not z, "camp recovery did not start a matrix animation")
 check(F.find("level change with .* cut off her alive", r0) == nil, "the arm coming back isn't carried into the new level")
 check(F.find("%(carried%)", r0) == nil, "nothing cut again on the new Eve")
+F.press("F8", "ALT")
+F.run(3, pawn)
+local secondRest = mark()
+F.classes.LevelSequenceActor = { F.obj("CampChair", "LevelSequenceActor", { SequencePlayer = player }) }
+E.s.mode = 0
+F.run(6.5, pawn)
+check(not F.find("regrow: a camp rest", secondRest), "no mesh changes at a camp without a reload")
+F.classes.LevelSequenceActor = {}
+E.s.mode = 1
+F.run(0.5, pawn)
+check(not F.find("regrow: a camp rest", secondRest), "returning movement must stay stable")
+F.run(1, pawn)
+check(F.find("regrow: a camp rest", secondRest) and F.find("undid cut of", secondRest)
+  and not F.find("dissolving back in over", secondRest), "walking restores the cut at once")
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end
 local te = F.find("tick error")
 if te then print("tick error in the log: " .. te) end

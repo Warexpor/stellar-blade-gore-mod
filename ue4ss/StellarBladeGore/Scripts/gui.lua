@@ -179,7 +179,7 @@ M.ROWS = {
   { key = "gore.lowArm.notice", label = "   'Cannot Use' Notice", kind = "bool", help = "With No Heals or Gun Without It: her aim or heal key pressed while the arm is off shows the game's own \"Cannot use right now.\" notice, with its sound." },
   { key = "gore.lowArm.healBack", label = "   Grows Back With HP", kind = "bool", help = "Off by default. With Lose Arm at Low HP: the arm also grows back once her HP is back up to Grows Back At, however she healed (gear that restores HP on kills or over time; heal items too with No Heals or Gun off). Off: only a camp rest or her next life bring it back." },
   { key = "gore.lowArm.healAt", label = "   Grows Back At", kind = "num", min = 0.3, max = 1, step = 0.01, pct = true, help = "With Grows Back With HP: the share of her HP bar at which the arm grows back (90% by default)." },
-  { key = "gore.lowArm.effect", label = "Regrow Effect", kind = "bool", help = "On by default. A part cut off her alive (Lose Arm at Low HP's arm, F9's) dissolves back in with a glow when it comes back (a camp rest, Grows Back With HP). Off: it is back at once, with no effect." },
+  { key = "gore.lowArm.effect", label = "Regrow Effect", kind = "bool", help = "Grows Back With HP dissolves the arm back in with a glow. Off: it is back at once. Camp recovery restores missing parts after Eve gets up." },
   { section = "Spawner", dev = true },
   { key = "spawner.count", label = "Spawn Count", kind = "num", min = 1, max = 9, step = 1, dev = true, help = "How many each Spawn makes, in a row across in front of her." },
   { button = "call", call = "enemies.spawn_pick", label = "Spawn", dev = true, help = "The picked NPC, Spawn Count of them in front of her, facing her." },

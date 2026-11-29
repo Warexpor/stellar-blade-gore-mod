@@ -333,14 +333,14 @@ function enemy.asset(comp) local m = valid(comp) and try(function() return comp.
 
 -- Cloth simulation bypasses cut weights. Let clothing on the modified mesh follow its skinned bones until recovery.
 M.cutCloth = {}
-function M.skin_cut_cloth(mesh)
+function M.skin_cut_cloth(mesh, suspend)
   if cfg().clothSkinned == false or not valid(mesh) then return end
   local asset = try(function() return mesh.SkeletalMesh end)
   local sa = valid(asset) and addr(asset)
   local a = sa and addr(mesh)
   if not a or M.cutCloth[a] then return end
   local count = try(function() return asset.MeshClothingAssets:GetArrayNum() end)
-  if type(count) ~= "number" then
+  if type(count) ~= "number" and not suspend then
     -- Keep the wedding dress workaround on builds that cannot expose the array.
     local path = try(function() return asset:GetFullName() end) or ""
     if not path:lower():find("/game/cnsrepacked/5a2518e03d16a0cd/", 1, true) then return end
@@ -349,16 +349,25 @@ function M.skin_cut_cloth(mesh)
   if type(weight) ~= "number" or weight <= 0 then return end
   local held = ctx.keep(mesh)
   if not ctx.alive(held) then return end
+  local disabled = suspend and try(function() return mesh.bDisableClothSimulation end)
+  local resume = disabled == false and try(function() mesh.bDisableClothSimulation = true; return true end)
   if try(function() mesh.ClothBlendWeight = 0; return true end) then
-    M.cutCloth[a] = { held = held, weight = weight, asset = sa }
+    M.cutCloth[a] = { held = held, weight = weight, asset = sa, resume = resume }
     log("cut cloth: using skinned clothing on " .. name_of(mesh))
+  elseif resume then
+    try(function() mesh.bDisableClothSimulation = false end)
   end
+end
+function M.protect_death_cloth(mesh)
+  -- This Bayonetta body ships with NvCloth. Stop simulation before physics or skin resources change.
+  if mesh_name(mesh) == "CH_P_EVE_Bayonetta_02" then M.skin_cut_cloth(mesh, true) end
 end
 function M.restore_cut_cloth(a, snapshot)
   local held = snapshot.held
   if ctx.alive_ask({ held }) and held.alive and valid(held.obj) then
     try(function()
       if held.obj.ClothBlendWeight == 0 then held.obj.ClothBlendWeight = snapshot.weight end
+      if snapshot.resume and held.obj.bDisableClothSimulation then held.obj.bDisableClothSimulation = false end
     end)
   end
   M.cutCloth[a] = nil
@@ -4975,7 +4984,6 @@ local function aside(l)
 end
 local function merge(l, more) for _, x in ipairs(more) do l[#l + 1] = x end end
 function M.cleanup(pawn, mesh)
-  for a, snapshot in pairs(M.cutCloth) do M.restore_cut_cloth(a, snapshot) end
   M.clear_marks()
   -- (a piece lying on its copy back on her first: its bones stayed hidden on her, the regrown arm unseen)
   if M.pieceHid then M.hide_pieces(nil, nil, false) end
@@ -5004,6 +5012,7 @@ function M.cleanup(pawn, mesh)
   local theirs_pending = pending and pending.owner and pending
   if theirs_pending then pending = nil end
   local ok, err = pcall(cleanup_eve, pawn, mesh, t)
+  for a, snapshot in pairs(M.cutCloth) do M.restore_cut_cloth(a, snapshot) end
   merge(spawned, t.spawned); merge(bleeds, t.bleeds); merge(later, t.later); merge(caps, t.caps); merge(hung, t.hung)
   merge(trackers, t.trackers); merge(decals, t.decals); merge(no_decals, t.no_decals); merge(cuts, t.cuts)
   merge(queued, t.queued); merge(hid, t.hid)

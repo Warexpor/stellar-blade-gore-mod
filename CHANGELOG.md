@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.12
+
+- Camp rests restore missing parts once Eve is walking again. If camp resets the level, the replacement pawn loads whole. Healing outside camp still plays the regrowth effect.
+- The Bayonetta body with simulated cloth uses skinned clothing during death and cuts. Its original cloth settings return on recovery.
+- Airborne Squad deaths that play a scripted animation can spawn blood from the game's death notification. Ragdolled angels still use the normal cut path.
+- Paced background asset requests and skipped disabled effect and sound preloads. Fewer GC Hitches starts off on fresh settings, so the game can reclaim streamed assets on its usual schedule.
+- Removed the shared character sound-set override and the extra death voice cues. The mod uses its existing facial morphs on deaths without a voice, so Eve's own localized combat and movement sounds can use the game's sound set.
+- Tracked weapons can be found through their mesh slots or attachments. Hedgeboar axe meshes and Cricket Slasher blade attacks are recognized as sharp.
+- Both laser death shows start the ragdoll on frame one. The beam gets first chance to place the cut ahead of stale fall or blunt-hit evidence.
+
 ## 0.7.11
 
 - Stay Down After Knockdown waits for the game to recognize the held-down effect before rerouting knockdowns. It reports missing links and retries a failed write. Missing optional animation and projectile hooks are skipped.

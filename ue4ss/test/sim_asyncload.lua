@@ -92,10 +92,16 @@ check(F.find("cut assets loaded and kept: %d+ of %d+ %(%d+ by the async loader, 
 local hook = F.hooks["/Game/Art/Character/PC/CH_P_EVE_01/Blueprints/CH_P_EVE_01_Blueprint.CH_P_EVE_01_Blueprint_C:ReceiveTick"][1]
 local G = assert(findctx(hook)).gore
 local jobs, scans, combined, maxJobs = {}, {}, 0, 0
+local lastAsk, paced = -math.huge, true
 for _, c in ipairs(F.cmds) do
   if c.s:sub(1, 1) == "w" then scans[c.frame] = true end
   if c.s:sub(1, 1) == "J" and c.s:sub(2, 2) ~= "?" then jobs[c.frame] = (jobs[c.frame] or 0) + 1 end
+  if c.s:match("^J%x") then
+    if c.t - lastAsk < 0.5 - 1e-6 then paced = false end
+    lastAsk = c.t
+  end
 end
+check(paced, "async requests respect the same cooldown as fallback loads")
 for frame, count in pairs(jobs) do
   maxJobs = math.max(maxJobs, count)
   if scans[frame] then combined = combined + 1 end
