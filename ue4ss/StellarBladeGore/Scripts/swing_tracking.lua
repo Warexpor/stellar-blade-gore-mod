@@ -1,9 +1,12 @@
 -- Track nearby weapons and preserve their time-bounded motion and body-pose history.
 return function(sw, goreCtx, settings, get_swing, set_swing, get_active, get_gore, SWING_NAMES, try, valid, vof, len, name, log)
-local swingBones = {} -- enemy class -> its weapon bones, found once per world
+local swingBones = {} -- skeletal mesh name -> its weapon bones, found once per world
 local function swing_bones(m, cls)
-  if swingBones[cls] then return swingBones[cls] end
+  local asset = try(function() return m.SkeletalMesh end)
+  local key = valid(asset) and name(asset)
+  if key and swingBones[key] then return swingBones[key] end
   local n = try(function() return m:GetNumBones() end) or 0
+  if n <= 0 then return {} end
   local names, ranked = {}, {}
   for i = 0, n - 1 do
     local nm = try(function() return m:GetBoneName(i):ToString() end)
@@ -21,7 +24,7 @@ local function swing_bones(m, cls)
   table.sort(ranked, function(a, b) return a[2] < b[2] end)
   local out, most = {}, (settings().gore or {}).swingBones or 8
   for _, e in ipairs(ranked) do if #out < most then out[#out + 1] = e[1] end end
-  swingBones[cls] = out
+  if key then swingBones[key] = out end
   log(string.format("swing: %s has %d bones, following %s%s", cls, n, #out > 0 and table.concat(out, ", ") or "none",
     #out == 0 and (": " .. table.concat(names, " ", 1, math.min(#names, 80))) or ""))
   return out
@@ -31,31 +34,43 @@ end
 -- sweeps (the blade line and the way it moved) is the cut's: the fastest bone was a grip socket, maybe the empty
 -- hand, and its arc ran parallel to her 38 cm off her spine where the blade went through her (playtest 42)
 local SWING_WEAPON_SLOTS = { [5] = true, [6] = true, [7] = true, [8] = true }
-local function swing_weapons(actor)
+local function swing_weapons(actor, mesh)
   local out, seen = {}, {}
+  local function add_weapon(c, slot)
+    if not valid(c) then return end
+    local a = try(function() return c:GetAddress() end)
+    if not a or seen[a] then return end
+    local sk = try(function() return c.SkeletalMesh end)
+    local st = not valid(sk) and try(function() return c.StaticMesh end)
+    local asset = valid(sk) and sk or valid(st) and st
+    if not asset then return end
+    local nm = name(asset)
+    local sock = try(function() return c:GetAttachSocketName():ToString() end) or "?"
+    if not slot and not (nm:lower():find("weapon", 1, true) or nm:lower():find("blade", 1, true)
+      or nm:lower():find("axe", 1, true) or sock:lower():find("weapon", 1, true)) then return end
+    local b = try(function()
+      local x = valid(sk) and sk:GetImportedBounds() or st:GetBounds()
+      return { o = vof(x.Origin), e = vof(x.BoxExtent) }
+    end)
+    if not (b and b.o and b.e) then return end
+    local ax = b.e.X >= b.e.Y and b.e.X >= b.e.Z and { X = b.e.X, Y = 0, Z = 0 }
+      or b.e.Y >= b.e.Z and { X = 0, Y = b.e.Y, Z = 0 } or { X = 0, Y = 0, Z = b.e.Z }
+    out[#out + 1] = { comp = c, k = goreCtx.keep(c), o = b.o, ax = ax, name = nm, socket = sock, cm = 2 * len(ax),
+      impactRadius = sw.cross_radius(b.e, try(function() return vof(c:K2_GetComponentScale()) end)) }
+    seen[a] = true
+  end
   try(function()
     actor.MeshInfoList:ForEach(function(_, e)
       local info = e:get()
-      local c = info.MeshComponent
-      local nm = try(function() return (c.SkeletalMesh or c.StaticMesh):GetName() end)
-        or try(function() return c:GetName() end) or "?"
-      seen[#seen + 1] = string.format("%s:%s", tostring(info.MeshSlot), nm)
-      if SWING_WEAPON_SLOTS[info.MeshSlot] and valid(c) then
-        local b = try(function() local x = c.SkeletalMesh:GetImportedBounds(); return { o = vof(x.Origin), e = vof(x.BoxExtent) } end)
-          or try(function() local x = c.StaticMesh:GetBounds(); return { o = vof(x.Origin), e = vof(x.BoxExtent) } end)
-        if b and b.o and b.e then
-          local ax = b.e.X >= b.e.Y and b.e.X >= b.e.Z and { X = b.e.X, Y = 0, Z = 0 }
-            or b.e.Y >= b.e.Z and { X = 0, Y = b.e.Y, Z = 0 } or { X = 0, Y = 0, Z = b.e.Z }
-          local nm = try(function() return (c.SkeletalMesh or c.StaticMesh):GetName() end)
-            or try(function() return c:GetName() end) or "weapon"
-          local sock = try(function() return c:GetAttachSocketName():ToString() end) or "?"
-          out[#out + 1] = { comp = c, k = goreCtx.keep(c), o = b.o, ax = ax, name = nm, socket = sock, cm = 2 * len(ax),
-            impactRadius = sw.cross_radius(b.e, try(function() return vof(c:K2_GetComponentScale()) end)) }
-        end
+      local slot = info.MeshSlot
+      if SWING_WEAPON_SLOTS[tonumber(slot)] or tostring(slot):match("ESBMesh_Weapon[1-4]$") then
+        add_weapon(info.MeshComponent, true)
       end
     end)
   end)
-  if #out == 0 and #seen > 0 then log(string.format("swing: MeshInfoList slots: %s", table.concat(seen, ", "))) end
+  if #out == 0 then
+    try(function() mesh.AttachChildren:ForEach(function(_, e) add_weapon(e:get(), false) end) end)
+  end
   return out
 end
 -- a point given in a component's space, in the world
@@ -100,7 +115,7 @@ local function track_swing(pawn, mesh)
           S = sw.state()
           S.addr, S.actor, S.mesh, S.who, S.k, S.cls = a.addr, a.actor, m, name(a.actor), a.k, a.cls
           S.bones = swing_bones(m, a.cls)
-          S.weapons = swing_weapons(a.actor)
+          S.weapons = swing_weapons(a.actor, m)
           local ws = {}
           for _, w in ipairs(S.weapons) do ws[#ws + 1] = string.format("%s %.0f cm on %s", w.name, w.cm, w.socket) end
           log(string.format("swing: %s holds %s", a.cls, #ws > 0 and table.concat(ws, ", ") or "no weapon mesh"))

@@ -51,12 +51,20 @@ function M.watch(mesh, tm)
     -- by combat anyway; a death in the first seconds used to pay a full object scan per pool
     for _, v in ipairs(POOL_DECALS) do list[#list + 1] = v end
     if M.niagaraBlood then for _, v in pairs(FX) do list[#list + 1] = v end end
-    list[#list + 1] = M.SMASH_BLOOD
+    if g.blood ~= false then list[#list + 1] = M.SMASH_BLOOD end
     -- (the sounds after the rest, and not in her first 30 s: loaded as the lobby came up, while the game's audio
     -- mixer was starting, its render thread crashed on a null lock, exe+0xb4b8817, on one launch in a few since
     -- 0.3.0 added her breaths and moans here, playtest)
     local sounds = {}
-    for _, sets in pairs(SFX) do for _, set in ipairs(sets) do for _, v in ipairs(set) do sounds[#sounds + 1] = v end end end
+    if g.sounds ~= false then
+      for kind, sets in pairs(SFX) do
+        if (kind ~= "crunch" and kind ~= "smash") or (g.smash or {}).enabled == true or ctx.tune.dev then
+          for _, set in ipairs(sets) do
+            for _, v in ipairs(set) do sounds[#sounds + 1] = v end
+          end
+        end
+      end
+    end
     for _, v in ipairs(vox.DIE) do sounds[#sounds + 1] = v end
     -- Player-selected and character-specific recordings otherwise first load at the death or gasp.
     local voice = type(g.voice) == "table" and g.voice or {}
@@ -87,8 +95,10 @@ function M.watch(mesh, tm)
         end
       end
     end
-    for _, v in ipairs(M.MARK_DECALS) do list[#list + 1] = v end
-    for _, v in ipairs(M.MARK_SLASH) do list[#list + 1] = v end
+    if (g.hitMarks or {}).enabled ~= false then
+      for _, v in ipairs(M.MARK_DECALS) do list[#list + 1] = v end
+      for _, v in ipairs(M.MARK_SLASH) do list[#list + 1] = v end
+    end
     for _, v in ipairs({ MPC_DIRTY, g.capMaterial or CAP_MATERIAL, g.stubMesh or STUB_MESH }) do list[#list + 1] = v end
     if M.tachy() then list[#list + 1] = M.TACHY_MAT end
     if type(g.capMatte) == "table" and g.capMatte.enabled ~= false then
@@ -153,6 +163,7 @@ function M.watch(mesh, tm)
     if ms >= (cfg().slowMs or 15) then log(string.format("cut asset async ask took %.0f ms: %s", ms, path)) end
     if asked then
       w.next = w.next + 1
+      w.at = os.clock() + w.gap
       w.asyncTurn = true
       tm("bone watch async ask")
     end

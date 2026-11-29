@@ -35,7 +35,7 @@
 -- Log: ue4ss/Mods/StellarBladeGore/stellarbladegore.log (also mirrored into UE4SS.log).
 
 local MOD = "StellarBladeGore"
-local VERSION = "0.7.11"
+local VERSION = "0.7.12"
 local LOG_PATH = "ue4ss/Mods/StellarBladeGore/stellarbladegore.log"
 local POLL_MS = 33
 local TRACE_EVERY = 3       -- log motion every 3rd poll (~10 Hz)
@@ -808,6 +808,7 @@ local function on_start(pawn, mesh)
   -- an outfit the data mod didn't patch: its loose bodies are locked to the body above them, and a mesh with no
   -- physics asset gets one (physfix.lua)
   local remakes = physfix and (physfix.remakes or 0) or 0
+  if gore then gore.protect_death_cloth(mesh) end
   if physfix then try(function() physfix.start(pawn, mesh) end) end
   phase("physics setup")
   -- Assigning a missing physics asset recreates bodies and can stop the ragdoll that brought us here.
@@ -2243,6 +2244,11 @@ function hm.lethal_watch(pawn, mesh)
   if hm.lethal or not hm.armed then return end
   hm.armed = false
   hm.lethal = { t = os.clock(), from = try(function() return vof(pawn:K2_GetActorLocation()) end) }
+  local montage = hm.montage(mesh)
+  if montage and montage:find("P_Eve_Dead_Laser", 1, true) then
+    hm.lethal.laser = sw.laser_hit(pawn, mesh)
+    return
+  end
   gore.blocking = hm.blocking()
   local ws = weapon_swing(mesh)
   local m = meshHit and os.clock() - meshHit.t <= 0.5 and meshHit or nil
@@ -2718,6 +2724,7 @@ function hm.at.key()
 end
 local function gore_cut(pawn, mesh, h, hit)
   local g = tune.gore or {}
+  gore.protect_death_cloth(mesh)
   if hm.lethal and os.clock() - hm.lethal.t < 5 then
     if h and h.blast and hm.lethal.blast ~= h then
       hm.lethal.cut, hm.lethal.judged = nil, nil
@@ -2747,6 +2754,17 @@ local function gore_cut(pawn, mesh, h, hit)
     h.early = nil -- the deferred torso hit is being replayed at the death now
     log("death: the deferred killing blow now")
   end
+  -- Use the beam before stale fall or blunt evidence can veto its cut.
+  if g.sliceOnDeath ~= false and not (h and h.blast) then
+    local lh = hm.lethal and os.clock() - hm.lethal.t < 5 and hm.lethal.laser or sw.laser_hit(pawn, mesh)
+    gore.mark("laser")
+    if lh then
+      local ok, cut = pcall(gore.blow, pawn, mesh, lh, "death")
+      if not ok then log("death: laser cut failed: " .. tostring(cut)) end
+      if ok and cut then return end
+      log("death: the laser's plane took nothing off her, on to the odds")
+    end
+  end
   -- fall damage cuts nothing (no blade in it): a death taken over after a drop (hm.take), or her HP bar at 0 within
   -- LOW_LAND_S of landing from LOW_LAND_CM or more with no hit on her mesh (low_arm's rule: a kill after a jump still
   -- cuts). The 16 m drop's death rolled both legs off on the odds (playtest); hits after it still cut
@@ -2770,17 +2788,6 @@ local function gore_cut(pawn, mesh, h, hit)
       log("death: the blow is blunt (" .. how .. "): no cut, a plain ragdoll (bluntRagdoll)")
       ah.blunt = true
       return
-    end
-  end
-  -- a laser trap's beam on her: cut along it (sw.laser_hit)
-  if g.sliceOnDeath ~= false and not (h and h.blast) then
-    local lh = sw.laser_hit(pawn, mesh)
-    gore.mark("laser")
-    if lh then
-      local ok, cut = pcall(gore.blow, pawn, mesh, lh, "death")
-      if not ok then log("death: laser cut failed: " .. tostring(cut)) end
-      if ok and cut then return end
-      log("death: the laser's plane took nothing off her, on to the odds")
     end
   end
   -- what comes off flies the way the blow went: from the attacker through her, else the swing, else her push
@@ -3110,6 +3117,14 @@ local function hook_once()
     if not ok2 then log("death broadcast hook error: " .. tostring(e)) end
   end)
   log("hook ClientBroadcast_ActorDead: " .. (okd and "ok" or tostring(errd)))
+  local notify = "/Script/SB.SBCharacter:NotifyBPEvent"
+  if goreCtx.enemies and valid(try(function() return StaticFindObject(notify) end)) then
+    local okn, errn = pcall(RegisterHook, notify, function(actor, event)
+      local n = try(function() return event:get() end)
+      if n == 4 then goreCtx.enemies.notify_death(try(function() return actor:get() end), n) end
+    end)
+    log("hook NotifyBPEvent: " .. (okn and "ok" or tostring(errn)))
+  end
   local hit_fn = "/Script/SB.SBNetworkPlayerController:ClientBroadcast_SkillHitResult"
   local ok, err = pcall(RegisterHook, hit_fn, function(...)
     local ok2, e = pcall(on_skill_hit, ...)
@@ -3624,6 +3639,7 @@ local function tick()
   if hm.take and not sim and not active then
     local tk = hm.take
     hm.take = nil
+    if gore then gore.protect_death_cloth(mesh) end
     hm.takeColl = ragdoll_collision(mesh)
     try(function() mesh:SetSimulatePhysics(true) end)
     try(function() mesh:SetAllBodiesBelowSimulatePhysics(FName("Bip001"), true, true) end)
@@ -3924,6 +3940,7 @@ end
 local function forget_world(pawn)
   -- (her alive cuts go on into the new level: a death's reload takes none)
   hm.carry_take(active or hm.restHeal ~= nil)
+  if hm.restHeal then hm.lowCut, hm.lowSide = false, nil end
   hm.rest_clear()
   hm.lowLast, hm.lowPend = nil, nil
   hm.lethal, hm.armed, hm.take, hm.barLast, hm.barT = nil, false, nil, nil, nil

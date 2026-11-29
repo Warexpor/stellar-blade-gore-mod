@@ -5,7 +5,7 @@ The F3 Spawner (Experimental, Developer Keys on) lists every CharacterTable row 
 
 When Eve dies she goes limp as a real ragdoll, bleeds, and the killing blow can take an arm, a leg or her head off, or cut her in half. Generic humanoid enemies you kill get the same cuts.
 
-Release **0.7.11**. See the [changelog](CHANGELOG.md).
+Release **0.7.12**. See the [changelog](CHANGELOG.md).
 
 F3 → **Gore** has **Apply Balanced Cut Preset** for a mix of limb, head, waist and vertical cuts on death and a mix of blunt smash targets. It updates the affected settings when selected. In **Blood and Dirt**, turn on **Blood and Dirt (Experimental)** to use **Add Blood** with cuts off. **Incontinence After Death** and **Lactation After Death** are separate opt-in effects.
 
@@ -16,14 +16,14 @@ You need the game on Steam (Windows, Linux or Steam Deck) and nothing else. **Th
 
 1. **UE4SS** (skip if another mod already had you install it). Download `UE4SS_v3.1.0-6.zip` from [Chrisr0/RE-UE4SS](https://github.com/Chrisr0/RE-UE4SS/releases/tag/3.1.0-6), the Stellar Blade build (the regular UE4SS won't work). The Nexus "SB UE4SS" build ([mod 2952](https://www.nexusmods.com/stellarblade/mods/2952), 1.3) works too. Open it, go into its `UE4SS_v3.1.0-6` folder, and copy `dwmapi.dll` and the `ue4ss` folder into `StellarBlade/SB/Binaries/Win64/`, next to `SB-Win64-Shipping.exe`.
    **Check the signature even if UE4SS was already installed:** in `SB/Binaries/Win64/ue4ss/UE4SS_Signatures`, rename `FText_Constructor.lua` to `dFText_Constructor.lua` if present. The linked UE4SS archive enables it, and it can close the game at startup. If `dFText_Constructor.lua` already exists, move the enabled file to a backup outside this directory instead of overwriting it. Other UE4SS mods may depend on this signature; check their instructions if they stop working.
-2. **This mod.** Extract `StellarBladeGore-0.7.11.zip` straight into the game folder, merging folders when asked. Its `SB` folder lands on the game's `SB`, and it adds:
+2. **This mod.** Extract `StellarBladeGore-0.7.12.zip` straight into the game folder, merging folders when asked. Its `SB` folder lands on the game's `SB`, and it adds:
    - `SB/Content/Paks/~mods/ZZ_StellarBladeGore_P.pak`, `.ucas`, `.utoc`: the ragdoll death and her death voice;
    - `SB/Content/Paks/~mods/ZZ_StellarBladeGore_Face_P.pak`, `.ucas`, `.utoc`: her death face (delete it with Customized Ragdoll or Proper Death Expression installed, below);
    - `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore`: the script;
    - `SB/Binaries/Win64/ue4ss/Mods/SBSlice`: its native helper, which makes the cuts and fixes every outfit's ragdoll physics as she puts it on.
 3. **Linux / Steam Deck only:** in Steam, Stellar Blade > Properties > Launch Options, put `WINEDLLOVERRIDES="dwmapi=n,b" %command%`. (Without it Proton ignores UE4SS.) **On Windows leave Launch Options empty**: that line is for Proton and Windows can't run it.
 
-Start the game and die. To check it loaded, open `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore/stellarbladegore.log`. It starts with `Stellar Blade Gore Mod 0.7.11` and a few seconds later says `sbslice.dll ready`. Each start moves the previous session to `stellarbladegore.log.old`.
+Start the game and die. To check it loaded, open `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore/stellarbladegore.log`. It starts with `Stellar Blade Gore Mod 0.7.12` and a few seconds later says `sbslice.dll ready`. Each start moves the previous session to `stellarbladegore.log.old`.
 
 **It doesn't work?**
 - Game closes at startup: check the FText signature in step 1; `UE4SS.log` may end with `Crashed calling FText constructor`.
@@ -69,14 +69,14 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | `gore.smash.overrideTargets` | `false` | Optional Custom Smash Mix: choose limb, head or upper body by `gore.smash.targetWeights` relative weights. A limb choice uses the nearest limb to the hit. All weights zero falls back to ordinary hit targeting. |
 | `gore.laserCut` | `true` | A laser trap death cuts her along the beam: every arm, leg, her body or her head its plane goes through comes off (a level beam cuts her at its height). The beam that hit her, else one within `laserReach` (40) cm of her. Off: the death odds. F3 → Laser Cuts Along the Beam. |
 | `gore.bluntRagdoll` | `false` | A blunt killing blow (a hammer, a fist, a stomp) cuts nothing: her death is a plain ragdoll, and hits after it cut nothing either; blades still cut. What hit her is told by name (the enemy's weapon, the bone it swung, the enemy itself: `smash.sharp` / `smash.blunt` in `tune.lua`). F3 → Blunt Kills Only Ragdoll. |
-| `gore.lowArm.enabled` | `false` | A hit (a blow, not a fall) that leaves her under `below` (a quarter) of her HP cuts an arm off (`side`), and she fights on without it. It dissolves back in when she rests at a camp, or comes back at her next life. It stays off through a level change and its cutscene; a save loaded brings it back. F3 → Gameplay → Lose Arm at Low HP. |
+| `gore.lowArm.enabled` | `false` | A hit (a blow, not a fall) that leaves her under `below` (a quarter) of her HP cuts an arm off (`side`), and she fights on without it. It comes back after she gets up from a camp rest or starts her next life. It stays off through a level change and its cutscene; a save loaded brings it back. F3 → Gameplay → Lose Arm at Low HP. |
 | `gore.lowArm.side` | `"hit"` | Which arm comes off: `"hit"` the one on the side of her the blow landed on (one at random when it landed on her middle or the game gave no hit), `"left"`, `"right"` or `"either"` (one at random each time). F3 → Gameplay → Which Arm (Side Hit, Left, Right, Either). |
 | `gore.lowArm.below` | `0.25` | The share of her HP (25%) a hit has to leave her under for the arm to come off. F3 → Gameplay → Arm Comes Off Below, in 1% steps. |
 | `gore.lowArm.noHealGun` | `true` | While her left arm is off she can't use heal items or shoot the gun (both need her left hand). F3 → Gameplay → No Heals or Gun Without It. |
 | `gore.lowArm.notice` | `true` | With `noHealGun`: pressing her aim or heal key while the arm is off shows the game's own "Cannot use right now." notice, with its sound. F3 → Gameplay → 'Cannot Use' Notice. |
 | `gore.lowArm.noSword` | `true` | Eve can't use her sword while her right arm is off or growing back. The game's swordless stance folds the sword away. Dodges, the gun and heals still work. Lock-on and drone scan are disabled. F3 → Gameplay → No Sword Without It. |
 | `gore.lowArm.healBack` | `false` | The arm also grows back once her HP is back at `healAt` (0.9), however she healed (gear that restores HP on kills or over time), and at least 1% over `below`. F3 → Gameplay → Grows Back With HP, Grows Back At (1% steps). |
-| `gore.lowArm.effect` | `true` | A part cut off her alive (that arm, F9's) dissolves back in with a glow when it comes back. Off: it is back at once, with no effect. F3 → Gameplay → Regrow Effect. |
+| `gore.lowArm.effect` | `true` | With Grows Back With HP enabled, the arm dissolves back in with a glow. Off restores it at once. Camp recovery restores missing parts after Eve gets up. F3 → Gameplay → Regrow Effect. |
 | `gore.throw` | 250 | How fast a cut-off piece flies off, cm a second (`0`: it just drops). |
 | `active.animated` | `true` | Light deaths play her own fall animation, and only the cut-off pieces fall by physics; heavy hits, explosions, falls and fall damage, waist cuts and splits are ragdolls anyway. `false`: every death is a full ragdoll. |
 | `active.fallRagdoll` | `true` | A death within 2 s of landing from a 4 m drop or more is a ragdoll, not her animated stand death. A fall damage death cuts nothing. A minor fall itself leaves her at 1 HP, as in the unmodded game; a high one plays the game's falling death, a ragdoll already. F3 → Fall Damage Ragdoll. |

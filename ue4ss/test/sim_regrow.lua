@@ -1,4 +1,4 @@
--- A camp rest bringing back her right arm (Lose Arm at Low HP's test key, Alt+F8): it dissolves back in on a copy of
+-- Healing brings back her right arm (Lose Arm at Low HP's test key, Alt+F8): it dissolves back in on a copy of
 -- her mesh, then the hand-off (main.lua hm.ghost_tick, gore.ghost_release): the cut undone under the copy, which
 -- fades out over her for dissolve.fade s. The copy's hidden side sits on the cut's collapsed sinks (sbslice "V"), so
 -- the sinks' put back (sbslice "r") must wait till the copy is destroyed (gore.ghost_end): before, her whole body
@@ -29,6 +29,7 @@ s.dev = true
 s.gore = s.gore or {}
 s.gore.lowArm = s.gore.lowArm or {}
 s.gore.lowArm.enabled = true
+s.gore.lowArm.healBack = true
 return s
 ]])
 f:close()
@@ -72,24 +73,10 @@ F.run(3, pawn)
 check(F.find("her right arm cut off", at) ~= nil, "Alt+F8: her right arm cut off")
 check(swordBlocked, "the right-arm cut blocks the sword")
 
--- the camp rest: she sits (movement none), the camp chair's sequence plays, 5 s later the rest's restore
-local seqPlaying = true
-local seq = F.obj("Interaction_Camp_Chair", "LevelSequence", {
-  GetFullName = function() return "LevelSequence /Game/Sequence/Interaction_Camp_Chair.Interaction_Camp_Chair" end,
-})
-local player = F.obj("SequencePlayer", "LevelSequencePlayer", {
-  IsPlaying = function() return seqPlaying end,
-  GetSequence = function() return seq end,
-})
-local actor = F.obj("Interaction_Camp_Chair_Actor", "LevelSequenceActor", { SequencePlayer = player })
-F.classes.LevelSequenceActor = { actor }
 local rest = mark()
-E.s.mode = 0
-F.run(5.5, pawn)
-check(F.find("dissolving back in over", rest) == nil, "camp restore waits through the transition")
-seqPlaying, E.s.mode = false, 1
-F.run(1, pawn)
-check(F.find("regrow: a camp rest", rest) ~= nil, "a camp rest seen at the chair")
+E.s.hp = 0.95
+F.run(0.25, pawn)
+check(F.find("regrow: her HP bar back", rest) ~= nil, "healing without a camp rest triggers regrowth")
 local l = F.find("dissolving back in over", rest)
 check(l ~= nil, "the arm dissolving back in")
 if not l then dump(rest, "regrow") end

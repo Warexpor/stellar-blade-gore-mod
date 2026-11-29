@@ -17,6 +17,8 @@ local function command(s)
 end
 M.ARM_CUTS={arm=true}; M.rig=function() return true end; M.her_break=function(_,s) return s end
 local skinned = {}
+local clothProtected = {}
+M.protect_death_cloth = function(mesh) clothProtected[#clothProtected + 1] = mesh end
 M.copy_break=function(_,s) return s end; M.skin_cut_cloth=function(mesh) skinned[#skinned + 1] = mesh end
 M.snap=function() return {} end
 local prep,cut=create(M,{cfg=function() return settings end,addr=addr,face_of=function() end,clone_of=function() return clone end,
@@ -36,6 +38,7 @@ cuts={{mesh=body,addr=100,bone='leg'}}
 check(not prep(q()), 'preparation rejects a previous non-arm cut')
 cuts={{mesh=body,addr=100,bone='arm'}}; commands={}; copyOk=false
 local a=q(); check(prep(a) and not cut(a), 'copy failure aborts the split after an earlier arm cut')
+check(clothProtected[1] == body and clothProtected[2] == clone, 'both meshes get cloth protection during preparation')
 check(#cuts==1 and commands[#commands]:sub(1,1)=='R', 'failed copy restores saved weights without adding split records')
 check(#skinned == 0, 'failed copy leaves cloth simulated')
 cuts={}; commands={}; copyOk=true; sideResponses={'ok verts=100 vanished=40 unsunk=0 seam=1','ok verts=100 vanished=60 unsunk=0 seam=1'}

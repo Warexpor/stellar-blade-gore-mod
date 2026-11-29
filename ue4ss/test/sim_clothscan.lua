@@ -135,6 +135,16 @@ skirt.__freed = true
 F.run(0.1, pawn)
 gore.cleanup(pawn, E.mesh)
 check(skirt.ClothBlendWeight == 0, "recovery skips freed clothing components")
+local bayonetta = F.obj("BayonettaMesh", "SkeletalMeshComponent", {
+  SkeletalMesh = cloth_asset("CH_P_EVE_Bayonetta_02", 1), ClothBlendWeight = 0.8, bDisableClothSimulation = false,
+})
+gore.protect_death_cloth(bayonetta)
+gore.protect_death_cloth(bayonetta)
+check(bayonetta.ClothBlendWeight == 0 and bayonetta.bDisableClothSimulation,
+  "Bayonetta cloth is suspended before death physics touches it")
+gore.cleanup(pawn, E.mesh)
+check(bayonetta.ClothBlendWeight == 0.8 and bayonetta.bDisableClothSimulation == false,
+  "recovery restores Bayonetta's original cloth simulation")
 
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end
 local te = F.find("tick error")

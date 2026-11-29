@@ -235,14 +235,14 @@ function hm.ghost_stop(why)
 end
 -- every part cut off her alive back: dissolving in (lowArm.dissolve.time s), else grown back (lowArm.regrow s) or at
 -- once. The sword stays blocked until any right-arm regrowth effect finishes.
-function hm.parts_back(pawn, mesh, why)
+function hm.parts_back(pawn, mesh, why, instant)
   local gore, tune = get_gore(), settings()
   local la = (tune.gore or {}).lowArm or {}
   -- (not while a cut still opens: its pieces aren't off yet, and the dissolve's copy took the wrong vertices, off
   -- where the arm was; the rest's sequence and the HP bar are read again next time)
   if gore.busy() then return end
   local parts = gore.cut_parts(mesh)
-  local fx = la.effect ~= false
+  local fx = not instant and la.effect ~= false
   local holdSword = fx and #parts > 0 and hm.lowCut and hm.lowSide == "right"
   hm.lowCut = false
   if not holdSword and hm.lowBlock then hm.low_block(pawn, false, why) end
@@ -368,8 +368,8 @@ function hm.rest_clear()
   hm.restPct, hm.restSeqAt, hm.restSeqSeen = nil, nil, nil
 end
 screen.clear_camp_rest = hm.rest_clear
-function hm.rest_queue(now, why)
-  hm.restHeal = { at = now + hm.REST_HEAL_DELAY, why = why }
+function hm.rest_queue(why)
+  hm.restHeal = { why = why }
   hm.restAt, hm.restChair = nil, nil
   -- The rest may reload the level before the delay expires. Its healed limb should stay whole there.
   hm.carryParts, hm.carryBar, hm.carry = nil, nil, nil
@@ -389,16 +389,20 @@ function hm.rest_watch(pawn, mesh)
     return
   end
   local now = os.clock()
+  local mode = try(function() return pawn.CharacterMovement.MovementMode end)
   local heal = hm.restHeal
   if heal then
+    -- Camp reset can replace the pawn or rebuild its mesh while she is seated. Wait for
+    -- walking to resume before undoing the cut, and let a replacement pawn load whole.
+    if mode ~= 1 and mode ~= 2 then heal.at = nil; return end
+    heal.at = heal.at or now + hm.REST_HEAL_DELAY
     if now < heal.at or gore.busy() or hm.lethal then return end
     hm.rest_clear()
-    hm.parts_back(pawn, mesh, heal.why)
+    hm.parts_back(pawn, mesh, heal.why, true)
     return
   end
   if hm.lethal then return end
-  local seated = try(function() return pawn.CharacterMovement.MovementMode end) == 0
-    and try(function() return pawn:IsBattle() end) ~= true
+  local seated = mode == 0 and try(function() return pawn:IsBattle() end) ~= true
   local pct = goreCtx.glass and goreCtx.glass.bar_pct(false)
   if seated then
     if not hm.restSeat then
@@ -414,13 +418,13 @@ function hm.rest_watch(pawn, mesh)
   -- at the camp's chair restDelay s, or up from it
   local ch = hm.restChair
   if ch and (ch.up or now - ch.t >= (la.restDelay or 5)) then
-    hm.rest_queue(now, ch.up and "a camp rest (up from the camp's chair)"
+    hm.rest_queue(ch.up and "a camp rest (up from the camp's chair)"
       or string.format("a camp rest (%.0f s at the camp's chair)", now - ch.t))
     return
   end
   -- her heal: the bar under full as she sat, full now
   if pct and pct >= 0.99 and hm.restPct and hm.restPct < 0.99 then
-    hm.rest_queue(now, string.format("a camp rest (her HP bar %.3f -> %.3f)", hm.restPct, pct))
+    hm.rest_queue(string.format("a camp rest (her HP bar %.3f -> %.3f)", hm.restPct, pct))
     return
   end
   if now < (hm.restSeqAt or 0) then return end
@@ -433,7 +437,7 @@ function hm.rest_watch(pawn, mesh)
     if n == hm.CHAIR_END then hm.restChair = hm.restChair or { t = now }; hm.restChair.up = true end
   end
   if not rest then return end
-  hm.rest_queue(now, "a camp rest (" .. hm.REST_SEQ .. " playing)")
+  hm.rest_queue("a camp rest (" .. hm.REST_SEQ .. " playing)")
 end
 -- her death's end, a load (recover): the arm back with every other cut, the blocks off (the game's own respawn may
 -- clear them first: a take-off of none is no change)

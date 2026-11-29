@@ -74,9 +74,10 @@ end
 -- kind_of only knows the curated Blueprint, so variants would track as roster rows and never cut. Eve herself
 -- (CH_P_) is never it. Cached by address; cleared when the actor goes and on forget.
 local angelCache, angelKind = {}, nil
-local function angel_kind_for(c)
+local function angel_kind_for(c, refresh)
   local a = c.addr
-  if angelCache[a] ~= nil then return angelCache[a] or nil end
+  local cached = angelCache[a]
+  if cached or (cached == false and not refresh) then return cached or nil end
   local k = nil
   if not c.cls:find("CH_P_", 1, true) then
     local mesh = valid(c.obj) and try(function() return c.obj.Mesh end)
@@ -754,7 +755,7 @@ local function gone(a, e, how, why)
   known[a] = nil
   angelCache[a] = nil
   if e.kind.row and ctx.bosses then ctx.bosses.gone(a, e) end
-  if e.cut and ctx.gore then try(function() ctx.gore.enemy_gone(a, e.mesh, how) end) end
+  if (e.cut or e.angelBlood) and ctx.gore then try(function() ctx.gore.enemy_gone(a, e.mesh, how) end) end
   restore_boss_weapons(e, how == nil)
   if e.cut then log(string.format("%s %x %s: its gore removed", e.kind.alias, a, why)) end
 end
@@ -784,6 +785,13 @@ end
 -- DespawnTimeAfterDeath held long while one lies, put back exactly after. Kept cut angels don't count at
 -- maxCorpses (they're meant to stay; live ones may pinch near their helpers meanwhile).
 local function is_angel(kind) return kind and kind.alias == "N_AirborneSquad" end
+local deathEvents = {}
+function M.notify_death(actor, event)
+  -- ESBNotifyBPEvent_ActorDead. Read the live actor on its normal poll, outside the engine's death callback.
+  if event ~= 4 then return end
+  local k = ctx.keep(actor)
+  if k then deathEvents[k.addr] = k end
+end
 local angelKept, angelRetry = nil, 0
 local function keep_secs() return math.max(tonumber(cfg().keepAngelFor) or 3600, 60) end
 local function angel_keep_tick()
@@ -858,7 +866,7 @@ local function try_cut(pawn, a, e)
   if got or ctx.gore.busy() then
     e.cut = true
     e.cuts = e.cuts + 1
-    if r.loc then ctx.gore.enemy_hit(a, e.obj, e.mesh, r.loc) end
+    if r.loc and not e.angelBlood then ctx.gore.enemy_hit(a, e.obj, e.mesh, r.loc) end
     -- (its blood onto her when she's near: stains.lua)
     if ctx.stains and (r.loc or r.pel) then pcall(ctx.stains.splash, r.loc or r.pel, "cut") end
     log(string.format("%s %x: %s %s (%s)", e.kind.alias, a, r.what, tostring(got or r.kind), r.src))
@@ -1960,7 +1968,10 @@ function M.tick(pawn, mesh, tm)
   for _, c in ipairs(ctx.live_chars()) do
     seenCharacters[c.addr] = true
     if not ctx.alive or ctx.alive(c.k) ~= false then
-    local k = kind_of(c.cls) or angel_kind_for(c) or proximity_expect(c, me)
+    local notice = deathEvents[c.addr]
+    local k = kind_of(c.cls) or angel_kind_for(c, notice ~= nil) or proximity_expect(c, me)
+    local scriptedDeath = is_angel(k) and notice and now - notice.t < 2 and ctx.held(notice, true)
+    if scriptedDeath or (notice and k and not is_angel(k)) then deathEvents[c.addr] = nil end
     if not k then
       -- already followed (an unknown class adopted by proximity: its request is gone, but it is still it)
       local old = known[c.addr]
@@ -1976,6 +1987,7 @@ function M.tick(pawn, mesh, tm)
       if not e and not dying(c.obj) then e = adopt(c.obj, c.addr, c.cls, k, cuts) end
       if e then
         e.k = c.k
+        if is_angel(k) then e.kind = k end
         -- A pooled actor can already be followed when the game reuses it for a request.
         if not mine[c.addr] then
           match_spawn(c.obj, c.addr, k)
@@ -2008,10 +2020,20 @@ function M.tick(pawn, mesh, tm)
           local pel = bone_loc(e.mesh, "Bip001-Pelvis")
           local near = her and pel and len(sub(pel, her)) < (g.reach or 2500)
           e.far = not near
-          if not e.dead then
+          if e.angelBlood and hidden(e) then
+            gone(c.addr, e, nil, "hidden after scripted death")
+            seen[c.addr] = nil
+          elseif not e.dead then
             -- (hit forces update on any hit, hers or another enemy's: read for every followed enemy so a kill
             -- by another enemy cuts where it landed too, near or far)
             poll_hit(e)
+            if scriptedDeath then e.scriptedDeath = now end
+            if cuts and e.scriptedDeath and now - e.scriptedDeath < 2 and not e.angelBlood
+              and not sim and not hidden(e) and pel then
+              e.angelBlood = true
+              gore.enemy_hit(c.addr, e.obj, e.mesh, (e.hit and now - e.hit.t < 0.5 and e.hit.loc) or pel)
+              log(string.format("%s %x: blood on its scripted death", k.alias, c.addr))
+            end
             if sim and not hidden(e) then
               e.dead, e.t, e.still, e.looks = true, os.clock(), 0, looks(e.mesh)
               local okw, ew = pcall(k.row and mine[c.addr] and drop_boss_weapons or weapons_on_ragdoll, e)
@@ -2087,6 +2109,7 @@ function M.tick(pawn, mesh, tm)
     if not seen[a] then gone(a, e, "vanished", "gone") end
   end
   for a in pairs(angelCache) do if not seenCharacters[a] then angelCache[a] = nil end end
+  for a, event in pairs(deathEvents) do if now - event.t >= 2 then deathEvents[a] = nil end end
   angel_keep_tick()
 end
 -- ---- her death in an enemy's grab (tune.enemies.grab) ----
@@ -2487,6 +2510,7 @@ function M.hostile_rows() return hos.rows end
 
 -- the level reloaded: everything of the old world is dropped without touching it (gore.forget drops the gore)
 function M.forget()
+  deathEvents = {}
   known, mine, expect, hand = {}, {}, {}, {}
   angelCache, angelKind = {}, nil
   if angelKept then
