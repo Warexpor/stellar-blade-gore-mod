@@ -1,5 +1,13 @@
 # Stellar Blade Gore Mod: technical notes
 
+## 0.8.0 stabilization, pruning and consistency gate
+
+`cloth_reset.lua` indexes component lifetime guards before switching meshes to `QueryOnly` (skipping the toggle if the bridge is unavailable) and retains already-indexed `clothColl` and `clothSim` snapshots for up to 10 bounded retries when a restore hits a transient lifetime-bridge failure. Ragdoll takeover (`cloth_give_back`) and level reload (`forget_world`) still drop pending snapshots immediately so pre-ragdoll collision cannot overwrite ragdoll collision. `photo_collision.lua` applies the same bounded retry on `photo_coll_restore` through `photo_coll_tick` in `photo_guard.lua`, and `forget_world` clears `screen.photoColl`.
+
+Removed the parked Hit Scars subsystem (`gore_hit_marks.lua` and its `main.lua`/`gore.lua`/`hits_after.lua`/`gore_watch.lua`/`settings_manager.lua` hooks), parked Diagonal Cuts (`DIAG_PARKED` dead branches in `sbslice.c` plus Lua diagonal plane and roll branches), parked `deathSkip`, dead `cameraFollow`, the temporary playtest-18 `active.bisect`/`buzzLog` harness, and the unconditional CNS `breast_probe` diagnostic. Enemy corpse hits that roll past `corpseHits.cutChance` now spawn blood via `enemy_hit` rather than passing a dead `"mark"` kind.
+
+`sim_consistency.lua` enforces parity across `tune.lua`, `settings.default.lua`, `gui.lua`, `keys.lua`, and all four `lang_*.lua` tables (`zh`, `ja`, `ko`, `ru`). `ue4ss/test/run.sh` now runs all 136 `sim_*.lua` scenarios by default and fails if any `sim_*.lua` file in `ue4ss/test/` is omitted from `SEL`. `ue4ss/install.sh` now skips local `settings.lua` and `menu.lua` from the source tree when copying scripts, matching `package.sh`.
+
 ## 0.7.11 knockdown setup, cut copies and effects
 
 `tables.lua` inserts `Down_Eve` into both lookup maps and sets its lifetime before replacing the three tumbling chains. Until those steps succeed, the original chains stay in place. Native chain updates distinguish an existing `Down_Eve` link from a row that has neither expected link. A failed chain write gets a bounded retry. Live setting changes retry a failed lifetime write. The optional custom animation hooks belong to the Juggernaut finisher and the Blueprint projectile hooks supplement the native impact callbacks. Missing functions are skipped during registration. The same animation hook warnings appear in the local 0.7.9 log from a session that continued processing cuts and deaths.

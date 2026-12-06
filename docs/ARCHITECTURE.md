@@ -20,7 +20,7 @@ This is a map of the current implementation. The mod combines UE4SS Lua, the nat
 
 `death_face.lua` creates separate expression controllers for the player and sandbox bosses, each with its own morph cache and cleanup state. It reads current settings and gore services through callbacks.
 
-`cloth_reset.lua` owns spawn and outfit cloth resets, temporary collision changes, guarded restoration and hair simulation. State remains on `screen` for world changes and the main lifecycle supplies current ragdoll, gore and recovery services.
+`cloth_reset.lua` owns spawn and outfit cloth resets, temporary collision changes, guarded restoration with bounded retries on transient bridge failures, and hair simulation. State remains on `screen` for world changes and the main lifecycle supplies current ragdoll, gore and recovery services.
 
 `death_camera.lua` owns the held camera, its controls and release. Main-loop recovery calls its interface and world cleanup discards its old actor references; live settings and shared photo-mode screen state remain accessible.
 
@@ -36,7 +36,7 @@ This is a map of the current implementation. The mod combines UE4SS Lua, the nat
 
 `photo_controls.lua` handles photo input and death holds using live lifecycle state; key registration remains in the main loop.
 
-`photo_collision.lua` captures and restores photo-mode collision on body, cloth and capsule components; its shared snapshot can be discarded during recovery or world cleanup.
+`photo_collision.lua` captures and restores photo-mode collision on body, cloth and capsule components, retrying boundedly on transient lifetime-bridge failures when photo mode closes; its shared snapshot is discarded during recovery or world cleanup.
 
 `death_hud.lua` owns death HUD traversal, hiding and restoration; its state remains on the screen object so world cleanup can discard old widget references. It reads the current lifecycle and settings through callbacks.
 
@@ -54,7 +54,6 @@ The extracted gore helpers have narrower responsibilities:
 - `outfit_animation.lua` controls outfit physics nodes and split rigs. Normal recovery restores them; world cleanup drops old mesh references and address-based caches without probing the old world.
 - `split_plane.lua` computes split planes, anatomical hit sides and blade slant; `split_break.lua` selects spine breaks while respecting limbs kept on each half. `split_cut.lua` handles preparation and the two staged native cuts; rollback, scheduling and opening remain in the gore lifecycle.
 - `gore_copies.lua` discovers other mods’ pose-following mesh copies and synchronizes or releases their cut weights in native-sized batches; split copies and world cleanup share its bookkeeping. The flush keeps newly queued updates for the next frame and stops when recovery replaces its current copy set or cut list.
-- `gore_hit_marks.lua` owns living-hit decal queries, placement, healing and cleanup. Its public state remains on the gore module for preload and world cleanup; the unfinished feature remains disabled by default.
 - `gore_smash_select.lua` ranks smash targets and computes impact coverage and remaining flesh from the current cut list. `gore_smash.lua` handles dispatch, piece visibility and restoration, chunks and blood; delayed work and spawned actors remain in live gore-lifecycle queues.
 - `gore_watch.lua` schedules background bone preparation, pool refills and paced preloads, reading live cut state before work.
 - `gore_scheduler.lua` advances cut stages and delayed impact work through live queue access; the gore lifecycle owns and replaces the underlying queues.

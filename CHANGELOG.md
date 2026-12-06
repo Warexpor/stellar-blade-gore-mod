@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+- Hardened cloth-reset and photo-mode collision restoration against transient native lifetime bridge failures. Cloth reset now indexes its component guards before switching meshes to query-only, retains failed restore snapshots for bounded retries on subsequent ticks, and still drops stale snapshots immediately on ragdoll takeover or world reload. Covered by the new `collision_retry` simulation; in-game verification still recommended.
+- Removed parked and leftover debug code from the shipping mod: Hit Scars (`gore_hit_marks.lua`), Diagonal Cuts (`DIAG_PARKED` native branches and Lua plane/roll paths), Death Skip, dead `cameraFollow`, the temporary playtest-18 `active.bisect` / `buzzLog` harness, and the unconditional CNS `breast_probe` ragdoll log spam. Enemy corpse follow-up hits that don't cut now spray blood instead of routing to the removed hit-mark path.
+- Aligned `README.md`, `settings.default.lua`, `tune.lua`, and `gui.lua` defaults and tooltips (`gore.noSplits` on, `reviveAt` 8 s, `enemies.afterDeath.time` 30 s, Spawner `dev = true` gate, camp recovery wording, and graduated Blunt Smash and Grouped Layout out of Experimental). Cleaned up the README intro and prevented `ue4ss/install.sh` from copying local source-tree `settings.lua` or `menu.lua`.
+- Brought all four F3 menu translations (`zh`, `ja`, `ko`, `ru`) to full parity with the English menu, adding 33 missing rows, fixing the Spawner tab name and stale default descriptions, and removing orphaned entries.
+- Added the `consistency` regression check (enforcing `tune.lua` / `settings.default.lua` / `gui.lua` / `lang_*.lua` parity) and wired all 26 previously unlisted simulations into the default `ue4ss/test/run.sh` suite, with an automatic check that fails if any `sim_*.lua` file is left out.
+- Exposed **Body Convulsions** (`convulse.body`) under F3 → Death (all five languages) so full-body post-death spasms can be toggled on intact ragdoll deaths without editing `tune.lua`, and added silent torso/spine spasms alongside leg spasms after beheading or head smash when the upper body is intact.
+- Fixed **Attacks After Death** (`enemies.afterDeath`) standing swings missing Eve's corpse on the floor: forced ground-corpse attacks now evaluate horizontal weapon overlap across the standing-swing vertical band and keep the cut point anchored on her lying body, while normal combat swings keep strict 3D reach.
+- Slightly widened the outward separation spread along the cut normal when throwing severed limbs and head on killing blows so cut pieces are less likely to stack in a single line.
+
 ## 0.7.12
 
 - Camp rests restore missing parts once Eve is walking again. If camp resets the level, the replacement pawn loads whole. Healing outside camp still plays the regrowth effect.

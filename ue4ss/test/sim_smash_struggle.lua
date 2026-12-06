@@ -73,12 +73,17 @@ for _,kind in ipairs({"smash", "cut"}) do
   run(1/60)
   check(not ctx.struggle.due() and not ctx.struggle.busy(),kind..": head loss cancels struggle")
   run(6)
-  local onlyConnectedLegs=true
+  local onlyBodyAndLegs, sawTorso, sawLeg = true, false, false
   for i=start+1,#moves do
     local m=moves[i]
-    onlyConnectedLegs=onlyConnectedLegs and not m.module:find("struggle.lua",1,true) and (m.bone:find("Calf",1,true) or m.bone:find("Foot",1,true) or m.bone:find("Thigh",1,true))~=nil
+    local isLeg = (m.bone:find("Calf",1,true) or m.bone:find("Foot",1,true) or m.bone:find("Thigh",1,true)) ~= nil
+    local isTorso = (m.bone == "Bip001-Spine" or m.bone == "Bip001-Spine1" or m.bone == "Bip001-Spine2" or m.bone == "Bip001-Neck")
+    if isLeg then sawLeg = true end
+    if isTorso then sawTorso = true end
+    onlyBodyAndLegs = onlyBodyAndLegs and not m.module:find("struggle.lua",1,true) and (isLeg or isTorso)
   end
-  check(#moves>start and onlyConnectedLegs and voices==voice0 and F.find("silent leg spasms"),kind..": only silent leg spasms remain")
+  check(#moves>start and onlyBodyAndLegs and sawLeg and sawTorso and voices==voice0 and F.find("silent torso and leg spasms"),
+    kind..": silent torso and leg spasms remain")
 end
 -- The ordinary waist cut still has its detached upper body and therefore keeps the existing struggle.
 restart()

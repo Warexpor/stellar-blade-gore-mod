@@ -95,10 +95,6 @@ function M.watch(mesh, tm)
         end
       end
     end
-    if (g.hitMarks or {}).enabled ~= false then
-      for _, v in ipairs(M.MARK_DECALS) do list[#list + 1] = v end
-      for _, v in ipairs(M.MARK_SLASH) do list[#list + 1] = v end
-    end
     for _, v in ipairs({ MPC_DIRTY, g.capMaterial or CAP_MATERIAL, g.stubMesh or STUB_MESH }) do list[#list + 1] = v end
     if M.tachy() then list[#list + 1] = M.TACHY_MAT end
     if type(g.capMatte) == "table" and g.capMatte.enabled ~= false then

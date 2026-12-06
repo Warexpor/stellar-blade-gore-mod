@@ -41,7 +41,7 @@ local function camera_hold(pawn)
   camWatch = { t0 = os.clock(), n = 0 }
   -- Customized Ragdoll's death camera instead, when that support is on and the mod is there (customrag.lua)
   if goreCtx.customrag and try(function() return goreCtx.customrag.camera_on(pawn) end) then return end
-  if tune.cameraStill == false or tune.cameraFollow == true or camHeld then return end
+  if tune.cameraStill == false or camHeld then return end
   local gs = goreCtx.statics()
   local cls = StaticFindObject("/Script/Engine.CameraActor")
   local pc = valid(gs) and try(function() return gs:GetPlayerController(pawn, 0) end)

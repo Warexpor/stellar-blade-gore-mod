@@ -95,11 +95,8 @@ return {
   holdPadFor = 1.0,           -- seconds both are held before it counts (a quick press of both in a fight came by accident)
   uvClean = true,              -- with Ultra Violence on, its blood comes off her at a respawn (it keeps it through one
                                -- on its own): she reads as swimming for 1.2 s as she gets up, its water clear
-  deathSkip = true,            -- Esc on her death fast forwards the game to its death screen instead of the wait
-                               -- (parked for now: its key is commented out in main.lua)
-  deathSkipSpeed = 6,          --   this many times as fast till the screen shows
   deathSlowmo = {             -- slow motion on her death: the game runs slower for a few seconds so the damage
-    enabled = true,           --   reads, then time goes back well before the death screen (Esc's fast forward wins)
+    enabled = true,           --   reads, then time goes back well before the death screen
     speed = 0.15,             --   game speed while it lasts, any fraction of full speed
     duration = 2.5,          --   real seconds it lasts, no upper limit
     easeOut = 1.2,            --   seconds gliding back to full speed after (0: back at once)
@@ -107,25 +104,16 @@ return {
   manualSlowmo = {            -- the Slow Motion key (Y): the death slow motion's speed on demand, till the key again
     enabled = false,          --   (off: the key does nothing)
   },
-  cameraFollow = false,        -- during a ragdoll her capsule (and the camera on it) drifts after her body, loosely
-                               -- (off: it fought how the death plays out, and the game died a second after it moved
-                               -- the capsule of a really dead Eve, thirteenth playtest)
-  cameraSlack = 40,            --   cm she may move before it follows
-  cameraRate = 0.06,           --   share of the rest it closes a tick (30 a second): it lags, it doesn't track
-  cameraLift = 95,             --   cm over her pelvis it is held (about where it stands over the floor)
   gore = {
     enabled = true,            -- false = no cutting or cut effects (independent skin stains still work)
     sliceOnDeath = true,       -- a killing blow leaves a mark (see death)
     sliceChance = 1.0,         -- 0..1, per death
     death = {                  -- relative odds of what it does (every killing blow cuts, whatever hit her);
-                               -- F9 rolls cuts, F10 smashes, Alt+F10 marks, F11 splits
+                               -- F9 rolls cuts, F10 smashes, F11 splits
       limb = 42,               --   the arm or thigh nearest the hit comes off
       head = 25,               --   beheaded (the face goes with the head, the neck gets a stump)
       torso = 15,              --   cut in half at the waist
       split = 18,              --   cut in half top to bottom; rolled when no blade decides (bladeFollow)
-      diagonal = 0,            --   cut diagonally from over a shoulder down to the other hip (see diagonal; 0 here so
-                               --   a settings.lua from before it, its odds set to one kind alone, still does that one
-                               --   every death; diagonal parked in settings.default.lua)
       moreLimbs = 0.35,        --   a limb cut takes another nearest limb with this chance, and a third with it again
     },                         --   (0.35: 35 % two or more, 12 % three)
     followUpCuts = true,       -- one swing cuts every arm, leg, her body and neck it went through (multiCut), and a
@@ -143,20 +131,8 @@ return {
       far = 35,                --   cm from it at which they are down to floor (her skin is 10-15 cm off the bones)
       floor = 0,               --   share of its odds a part this far from the hit keeps (0: never; 1: as if off)
       across = 0.25,           --   share of the waist cut's a blade down her length keeps (a blade across her: no split)
-      noPlane = 0.5,           --   share of the split's (and the diagonal's) with no blade's plane to go by
-      offSlant = 0.3,          --   share of the diagonal's from a blade not slanting diagonal.bladeFrom-bladeTo
+      noPlane = 0.5,           --   share of the split's with no blade's plane to go by
     },                         --   (odds whose only kinds above 0 are all far from the hit are rolled as they are)
-    diagonal = {               -- the diagonal cut (gore.lua's diag_plane): from over one shoulder down across her to over
-      enabled = false,         --   the other hip, her half keeping the head and the other arm, the copy that arm and
-                               --   both legs (false: none, rolled or from a blade). Parked: off, out of F3 and the
-                               --   keys, sbslice.c's fixes for it off (DIAG_PARKED)
-      lift = 6,                --   cm over the shoulder's joint the cut starts
-      hip = 8,                 --   cm over the other hip's joint it ends
-      out = 7,                 --   and cm out past it (6 / 8 / 7: about 36 degrees off her spine)
-      jitter = 2,              --   cm lift and hip each move at random (33-40 degrees)
-      bladeFrom = 20,          --   a blade through her body this many degrees off her spine
-      bladeTo = 60,            --   up to this many cuts diagonally (else across her, or a split down her length)
-    },
     bladeJitter = 15,          -- for variety, each blade is turned up to this many degrees at random
     bladeShift = 10,           --   and moved up to this many cm along its normal
     bladeTries = 4,            --   turns tried for a death that would take the same first part as the last one
@@ -539,21 +515,6 @@ return {
                                -- leaning blow put her chin under the head bone's plane, and a slice of it stayed on
                                -- the neck); false = the plane stays at headAt
     jawDrop = 3,               --   at most this many cm down; past it the plane leans back toward her head's own axis
-    hitMarks = {               -- living hits leave a short scar along the swing, attached to the nearest bone
-      enabled = false,         --   parked; settings_manager keeps saved overrides inactive
-      scarMesh = true,         --   follow the mesh surface using geometry, with a decal fallback
-      delay = 0.25,            --   s after the hit (a killing blow's hit gets the death cut instead)
-      needDamage = true,       --   only a hit that took HP off her bar (a guarded or parried one leaves none)
-      length = 14,             --   cm long (a forearm's or calf's shorter: it stays on the part's curve)
-      width = 4,               --   cm wide, the box: the sword scar's streak fills about a third of it
-      scale = 1.0,             --   both, each mark 75-125 % of it at random
-      depth = 0.5,             --   how far its box reaches into her, times the part's radius
-      max = 12,                --   on her at once, the oldest goes first
-      healFade = 2.5,          --   s a mark takes to fade once healing has brought her HP bar back to where it was
-                               --   before its hit (all go when she recovers or respawns)
-      blood = true,            --   the hit's blood burst on the mark
-      reach = 40,              --   cm the hit may be from her nearest part
-    },
     deathFluid = {
       enabled = false,         --   opt-in incontinence effect after her hips settle
       delay = 2,               --   s after death at the soonest
@@ -1005,9 +966,6 @@ return {
       damping = 12,            --   how fast it settles (higher: less bounce, 0: it never stops)
       kg = 0.4,                --   what each weighs then
     },
-    buzzLog = false,           -- log which bodies shake over a ragdoll's first 2 s (reads every body every tick)
-    bisect = false,            -- buzz hunt: F7 / F11 ragdolls take turns at 1 as it is, 2 plain engine
-                               --   ragdoll, 3 heavy accessories; each logs which bodies shake over its first 2 s
     momentum = 1.0,            -- share of her speed before death carried into the fall (0 = drops on the spot)
     momentumMax = 900,         -- cm/s: a dash into a Raven kill no longer starts the fall at a sprint
     engineImpulseMax = 700,    -- cm/s: the game's own death impulse capped at the source (its delayed push hits after our
@@ -1183,7 +1141,7 @@ return {
       max = 4,                 -- per corpse
       from = 0.6,              -- seconds after the kill (the killing swing itself)
       gap = 0.5,               -- seconds between two of its hits (one cut a swing)
-      cutChance = 0.7,         -- else a hit mark
+      cutChance = 0.7,         -- else blood burst only
     },
     spawnDistance = 450,       -- F5 / the window: cm in front of her, in a row spawnSpread cm apart, facing her
     spawnSpread = 160,
@@ -1234,7 +1192,7 @@ return {
       { alias = "N_AirborneSquad", label = "Airborne Squad angel", id = 30030, face = true, bp = "/Game/Art/Character/NPC/CH_NPC_AirborneSquad/Blueprints/CH_NPC_AirborneSquad" },
     },
   },
-  spawner = {                  -- experimental entity spawner (enemies.lua, F3 → Spawner), available without dev
+  spawner = {                  -- experimental entity spawner (enemies.lua, F3 → Spawner, requires dev = true)
   pick = "M_SkullSword",       -- the NPC the Spawn button and F5 spawn (a kinds alias below, a boss key, or "custom")
   id = 0,                      -- a CharacterTable ID spawned instead of the pick (0: the pick; any NPC in the game)
   count = 1,                   -- how many each Spawn makes (1-9), in a row across in front of her

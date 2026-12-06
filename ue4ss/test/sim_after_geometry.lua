@@ -60,4 +60,15 @@ local _, kept, keptBone=geometry(mesh,{p=v(-20,0,10),q=v(20,0,10)},40,function(b
 check(keptBone=="Bip001-L-UpperArm" and kept and kept<1e-6, 'with the head cut the same sweep reads the limb instead')
 local _, _, segBone=shared(sharedMesh,{p=v(-10,0,10),q=v(10,0,10)},40,function(b) return b=="A" end)
 check(segBone=="B", 'a cut segment is skipped, its neighbour still reads')
+-- Standing afterDeath ground swings pass 80-110 cm above a lying corpse: groundSwing evaluates XY overlap
+-- inside the vertical band while normal swings and out-of-band/off-side swings still miss.
+local highSteps={ {v(-20,-5,100),v(20,-5,100)}, {v(-20,0,100),v(20,0,100)}, {v(-20,5,100),v(20,5,100)} }
+local _, highNormal, _, highLim = geometry(mesh, {steps=highSteps}, 25, nil, nil, false)
+check(highNormal and highNormal > highLim, 'normal swing 90 cm above the corpse still misses')
+local gHit, highGround, highBone, highGroundLim, usedGround = geometry(mesh, {steps=highSteps}, 25, function(b) return b=="Bip001-Head" end, nil, true)
+check(gHit and usedGround and highGround <= highGroundLim and highBone == "Bip001-L-UpperArm" and gHit.Z <= 20,
+  'afterDeath groundSwing 90 cm above the corpse connects at body height')
+local sideSteps={ {v(-20,45,100),v(20,45,100)}, {v(-20,50,100),v(20,50,100)}, {v(-20,55,100),v(20,55,100)} }
+local _, sideGround, _, sideLim = geometry(mesh, {steps=sideSteps}, 25, nil, nil, true)
+check(sideGround and sideGround > sideLim, 'afterDeath groundSwing passing 45 cm to the side still misses')
 print(fails==0 and "PASS" or "FAIL")

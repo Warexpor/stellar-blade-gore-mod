@@ -98,20 +98,12 @@ function M.near_odds(mesh, h, hit)
     head = already_cut(mesh, "Bip001-Head") and 0 or f(dh),
     torso = already_cut(mesh, "Bip001-Spine1") and 0 or f(db),
     split = f(ds),
-    diagonal = f(ds),
   }
   local n = real and blade_plane(h)
   local dn = real and h.dir and norm(h.dir)
   local p0, p1 = bl("Bip001-Pelvis"), bl("Bip001-Neck")
   local ax = p0 and p1 and norm(sub(p1, p0))
   local how
-  -- (a diagonal: in full from a blade slanting diagonal.bladeFrom-bladeTo degrees off her spine, else offSlant of it;
-  -- noPlane of it with no plane, as a split)
-  local dg = cfg().diagonal or {}
-  local hr = n and ax and M.her_right(mesh, ax, bl)
-  local deg = hr and M.blade_slant(ax, hr, norm(n))
-  if not n then w.diagonal = w.diagonal * (o.noPlane or 0.5)
-  elseif not (deg and deg >= (dg.bladeFrom or 20) and deg <= (dg.bladeTo or 60)) then w.diagonal = w.diagonal * (o.offSlant or 0.3) end
   if dn and dn.Z < -(cfg().splitDown or 0.6) then
     -- (a sharp blow straight down onto her waist, clearly nearer the waist than the neck: the waist stays in the
     -- roll with its distance factor. Zeroing it gave every downward hair-whip landing at her waist a head cut,
@@ -129,7 +121,6 @@ function M.near_odds(mesh, h, hit)
   else
     w.split, how = w.split * (o.noPlane or 0.5), "no plane"
   end
-  if deg then how = how .. string.format(", %.0f deg off her spine", deg) end
   local function cm(d) return d and string.format("%.0f", d) or "?" end
   w.why = string.format("hit %s cm from a limb, %s from the neck, %s from the waist; %s; factors limb %.2f head %.2f torso %.2f split %.2f", cm(dl), cm(dh), cm(db), how, w.limb, w.head, w.torso, w.split)
   return w
@@ -569,22 +560,8 @@ function M.blow(pawn, mesh, h, why, mute, noCore)
   -- whichever way the blade went, and rolled the odds the rest (a waist cut square to her spine and nothing else,
   -- though the weapon went through her arms, playtest)
   local splits = what == "slice"
-  -- a blade slanting across her body (diagonal.bladeFrom to bladeTo degrees off her spine), not facing her front or
-  -- back: cut diagonally from over the shoulder it came down from (M.diagonal), the limbs going with the halves. Snapped
-  -- to across or down her length at 45 degrees, a slash from her shoulder to her hip came out a waist cut or a split
-  local dg = cfg().diagonal or {}
-  if splits and not c.shave and dg.enabled ~= false and axis and not nosplit and not h.noSplit then
-    local r = M.her_right(mesh, axis, bl)
-    local deg, slab, side
-    if r then deg, slab, side = M.blade_slant(axis, r, n) end
-    if deg and not slab and deg >= (dg.bladeFrom or 20) and deg <= (dg.bladeTo or 60) then
-      log(string.format("blade (%s): %s plane %.0f deg off her spine: a diagonal from over her %s shoulder", why, how, deg,
-        side == "R" and "right" or "left"))
-      return go(at, why, "split", nil, { at = at, n = n, diag = side })
-    end
-  end
   if splits and (not lengthwise or c.shave) then
-    -- (noSplit blocks only the split itself and the diagonal: a torso cut lands on a body already cut too)
+    -- (noSplit blocks only the split itself: a torso cut lands on a body already cut too)
     local body = mc.body ~= false and body_blade()
     if not body then
       log(string.format("blade (%s): %s plane across her body, too far from the hit", why, how))

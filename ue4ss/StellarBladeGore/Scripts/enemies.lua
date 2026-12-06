@@ -852,7 +852,7 @@ local function try_cut(pawn, a, e)
   local got = ctx.gore.enemy_cut(a, e.obj, e.mesh, r.h, r.kind, e.kind.face, mute, noCore)
   -- (a corpse hit cuts along her blade or not at all: the fallback took the nearest limb wherever it was, the right
   -- arm off its flying chest for a swing through its cut-off left arm, playtest)
-  if not got and not ctx.gore.busy() and r.kind ~= "mark" and not r.blade_only then
+  if not got and not ctx.gore.busy() and not r.blade_only then
     -- nothing came off that way: the next kind (a limb, the head, across the waist), each once, near where it was
     -- struck and flying the way the blow went
     r.tried = r.tried or {}
@@ -923,11 +923,14 @@ local function corpse_hit(pawn, a, e)
   e.hits = e.hits + 1
   local k = dot(sub(bl, sw.at), sw.n)
   local loc = vec(bl.X - k * sw.n.X, bl.Y - k * sw.n.Y, bl.Z - k * sw.n.Z)
-  local cut = math.random() <= (ch.cutChance or 0.7)
-  e.want = { t = os.clock(), kind = cut and "limb" or "mark", loc = loc, what = "corpse hit", blade_only = cut,
+  if math.random() > (ch.cutChance or 0.7) then
+    if ctx.gore then ctx.gore.enemy_hit(a, e.obj, e.mesh, loc) end
+    return
+  end
+  e.want = { t = os.clock(), kind = "limb", loc = loc, what = "corpse hit", blade_only = true,
     pel = bone_loc(e.mesh, "Bip001-Pelvis"),
     src = string.format("%s at %.0f cm/s, %.0f cm off %s", sw.how, sw.speed, bd, bb),
-    h = { loc = loc, dir = sw.dir, fwd = sw.fwd, n = cut and sw.n or nil, how = sw.how, push = sw.dir, bone = bb } }
+    h = { loc = loc, dir = sw.dir, fwd = sw.fwd, n = sw.n, how = sw.how, push = sw.dir, bone = bb } }
 end
 
 -- the spawner's Kill nearest (and End): the followed character nearest her goes down as a ragdoll, which the

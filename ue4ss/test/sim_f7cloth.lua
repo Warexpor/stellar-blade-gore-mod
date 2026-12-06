@@ -88,10 +88,6 @@ end)
 at = mark()
 F.press("F7", "")
 F.run(3.5, pawn)
-check(F.find("breast probe before F7 L: Ab%-L%-Breast parent=ProbeParent d=3%.00", at) ~= nil,
-  "CNS breast probe records the pre-ragdoll parent distance")
-check(F.find("breast probe 1 s L:", at) ~= nil and F.find("breast probe 3 s L:", at) ~= nil,
-  "CNS breast probe records the ragdoll at 1 and 3 seconds")
 check(all == 1 and blend["Dm-L-Breast"] == 0 and blend["Dm-R-Breast"] == 0
   and rawget(mesh, "bBlendPhysics") == false, "dress uses animation for breast chains including their parents")
 F.press("F8", "")

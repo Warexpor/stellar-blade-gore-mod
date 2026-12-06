@@ -82,7 +82,14 @@ local function hit_step(pawn, mesh, S, best, g, c, gore, segs)
     local ok, r = pcall(gore.already_cut, mesh, b)
     return ok and r or false
   end or nil
-  local at, d, bone, allow = sw.after_geometry(mesh, best, cfgReach, cut, segs)
+  local en = goreCtx.enemies
+  local atk = not (en and en.attacking) or (goreCtx.held(S.k) and en.attacking(S.actor, S.addr))
+  local prev, cur = hist[#hist - 1], hist[#hist]
+  local travel = prev and cur and prev.origin and cur.origin and sub(cur.origin, prev.origin)
+  local gdt = prev and cur and (cur.t - prev.t) * game_scale()
+  local relative = travel and gdt and gdt > 1e-4 and len(sub(sub(best.q, best.p), travel)) / gdt or nil
+  local groundSwing = atk == "its swing at her body" and (not relative or relative >= (c.minSpeed or 500))
+  local at, d, bone, allow, usedGround = sw.after_geometry(mesh, best, cfgReach, cut, segs, groundSwing)
   -- (a hand or claw with no weapon mesh: its bone sits in the palm, the fingers reach on past it. The palm
   -- sphere above keeps that reach; the old 40 cm window is now only a ceiling.)
   local reach = allow or cfgReach
@@ -122,15 +129,9 @@ local function hit_step(pawn, mesh, S, best, g, c, gore, segs)
   end
   -- only a blow: the enemy in an attack (a montage of one, or its swing at her body) and its weapon fast. A weapon
   -- only brushing her as it walked or turned by cut her (reported)
-  local en = goreCtx.enemies
-  local atk = not (en and en.attacking) or (goreCtx.held(S.k) and en.attacking(S.actor, S.addr))
   local mn = not atk and en and en.montage_of and goreCtx.held(S.k) and select(3, en.montage_of(S.actor))
   -- Some enemies attack through their animation graph without a montage. Require a much faster weapon motion
   -- relative to the actor for those, so walking past her with a stationary weapon still cannot cut.
-  local prev, cur = hist[#hist - 1], hist[#hist]
-  local travel = prev.origin and cur.origin and sub(cur.origin, prev.origin)
-  local gdt = (cur.t - prev.t) * game_scale()
-  local relative = travel and len(sub(sub(best.q, best.p), travel)) / gdt
   if not atk and not mn and relative and relative >= (c.noMontageSpeed or 1500) then
     atk = "fast swing without montage"
   end
@@ -169,8 +170,8 @@ local function hit_step(pawn, mesh, S, best, g, c, gore, segs)
     local cc = cross(dir, fwd)
     if len(cc) > 0.3 then n, how = unit(cc), "weapon swing x forward" end
   end
-  -- onto the plane, through the part it passed
-  if n then
+  -- onto the plane, through the part it passed (keep ground-corpse projections anchored on her lying body, not lifted to chest height)
+  if n and not usedGround then
     local k = dot(sub(at, best.q), n)
     at = { X = at.X - k * n.X, Y = at.Y - k * n.Y, Z = at.Z - k * n.Z }
   end
@@ -201,12 +202,8 @@ local function hit_step(pawn, mesh, S, best, g, c, gore, segs)
       if not oks then log("after death: smash failed: " .. tostring(made)) end
     end
   end
-  -- (the marks off, as they ship: every hit cuts. The cutChance share alone left a quarter of them showing nothing,
-  -- playtest)
-  local marks = (g.hitMarks or {}).enabled ~= false
-  if (not marks or math.random() <= (c.cutChance or 0.75)) and gore.blow(pawn, mesh, h, "after") then return true end
-  if not marks then log("after death: the hit didn't cut, and hit marks are off: blood only"); return true end
-  gore.hit_mark(pawn, mesh, at, dir, nil)
+  if gore.blow(pawn, mesh, h, "after") then return true end
+  log("after death: the hit didn't cut: blood only")
   return true
 end
 

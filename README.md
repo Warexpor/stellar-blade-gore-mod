@@ -1,13 +1,8 @@
 # Stellar Blade Gore Mod
 
-The F3 Spawner (Experimental, Developer Keys on) lists every CharacterTable row by tribe. Its groups open one at a time and remember their folded state. Portraits use album textures already in memory; unavailable or unknown portraits and unobserved spawn requests are reported in the log.
+When Eve dies she goes limp as a real ragdoll, bleeds, and the killing blow can take an arm, a leg or her head off, or cut her in half. Generic humanoid enemies you kill get the same cuts, and blunt killing blows can smash parts instead of cutting them.
 
-
-When Eve dies she goes limp as a real ragdoll, bleeds, and the killing blow can take an arm, a leg or her head off, or cut her in half. Generic humanoid enemies you kill get the same cuts.
-
-Release **0.7.12**. See the [changelog](CHANGELOG.md).
-
-F3 → **Gore** has **Apply Balanced Cut Preset** for a mix of limb, head, waist and vertical cuts on death and a mix of blunt smash targets. It updates the affected settings when selected. In **Blood and Dirt**, turn on **Blood and Dirt (Experimental)** to use **Add Blood** with cuts off. **Incontinence After Death** and **Lactation After Death** are separate opt-in effects.
+Release **0.8.0**. See the [changelog](CHANGELOG.md).
 
 <!-- install -->
 ## Install
@@ -16,14 +11,14 @@ You need the game on Steam (Windows, Linux or Steam Deck) and nothing else. **Th
 
 1. **UE4SS** (skip if another mod already had you install it). Download `UE4SS_v3.1.0-6.zip` from [Chrisr0/RE-UE4SS](https://github.com/Chrisr0/RE-UE4SS/releases/tag/3.1.0-6), the Stellar Blade build (the regular UE4SS won't work). The Nexus "SB UE4SS" build ([mod 2952](https://www.nexusmods.com/stellarblade/mods/2952), 1.3) works too. Open it, go into its `UE4SS_v3.1.0-6` folder, and copy `dwmapi.dll` and the `ue4ss` folder into `StellarBlade/SB/Binaries/Win64/`, next to `SB-Win64-Shipping.exe`.
    **Check the signature even if UE4SS was already installed:** in `SB/Binaries/Win64/ue4ss/UE4SS_Signatures`, rename `FText_Constructor.lua` to `dFText_Constructor.lua` if present. The linked UE4SS archive enables it, and it can close the game at startup. If `dFText_Constructor.lua` already exists, move the enabled file to a backup outside this directory instead of overwriting it. Other UE4SS mods may depend on this signature; check their instructions if they stop working.
-2. **This mod.** Extract `StellarBladeGore-0.7.12.zip` straight into the game folder, merging folders when asked. Its `SB` folder lands on the game's `SB`, and it adds:
+2. **This mod.** Extract `StellarBladeGore-0.8.0.zip` straight into the game folder, merging folders when asked. Its `SB` folder lands on the game's `SB`, and it adds:
    - `SB/Content/Paks/~mods/ZZ_StellarBladeGore_P.pak`, `.ucas`, `.utoc`: the ragdoll death and her death voice;
    - `SB/Content/Paks/~mods/ZZ_StellarBladeGore_Face_P.pak`, `.ucas`, `.utoc`: her death face (delete it with Customized Ragdoll or Proper Death Expression installed, below);
    - `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore`: the script;
    - `SB/Binaries/Win64/ue4ss/Mods/SBSlice`: its native helper, which makes the cuts and fixes every outfit's ragdoll physics as she puts it on.
 3. **Linux / Steam Deck only:** in Steam, Stellar Blade > Properties > Launch Options, put `WINEDLLOVERRIDES="dwmapi=n,b" %command%`. (Without it Proton ignores UE4SS.) **On Windows leave Launch Options empty**: that line is for Proton and Windows can't run it.
 
-Start the game and die. To check it loaded, open `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore/stellarbladegore.log`. It starts with `Stellar Blade Gore Mod 0.7.12` and a few seconds later says `sbslice.dll ready`. Each start moves the previous session to `stellarbladegore.log.old`.
+Start the game and die. To check it loaded, open `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore/stellarbladegore.log`. It starts with `Stellar Blade Gore Mod 0.8.0` and a few seconds later says `sbslice.dll ready`. Each start moves the previous session to `stellarbladegore.log.old`.
 
 **It doesn't work?**
 - Game closes at startup: check the FText signature in step 1; `UE4SS.log` may end with `Crashed calling FText constructor`.
@@ -51,9 +46,8 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 |---|---|---|
 | `gore.enabled` | `true` | Cuts and their blood effects. |
 | `gore.uncutPool` | `false` | Blood Pool With Cuts Off in F3 → Blood and Dirt. A ground pool grows under Eve's intact death ragdoll with Cuts and Blood off. |
-<!-- | `gore.hitMarks.enabled` | `true` | Slashes of blood from hits she survives. | -->
-| `gore.death` | 42 / 25 / 15 / 18 | Odds of a limb, a beheading, a cut across her body (under the bust, leaning a little at random) or a split down the middle (running a little diagonally), when the blow doesn't decide. All split (`0` for the rest) splits every death; otherwise a blade seen decides first (`bladeFollow`). |
-| `gore.noSplits` | `false` | `true`: she is never split top to bottom, by any blow, roll or hit after her death (No Vertical Splits in the menu); a blade down her length becomes a beheading or waist cut according to where it struck (with normal follow-up cuts), and the split share of `gore.death` goes to the others. |
+| `gore.death` | 42 / 25 / 15 / 18 | Odds of a limb, a beheading, a cut across her body (under the bust, leaning a little at random) or a split down the middle (running a little diagonally), when the blow doesn't decide. All split (`0` for the rest) splits every death; otherwise a blade seen decides first (`bladeFollow`). F3 → Gore → Apply Balanced Cut Preset enables all four cut types and mixes smash targets. |
+| `gore.noSplits` | `true` | `true`: she is never split top to bottom, by any blow, roll or hit after her death (No Vertical Splits in the menu); a blade down her length becomes a beheading or waist cut according to where it struck (with normal follow-up cuts), and the split share of `gore.death` goes to the others. |
 | `gore.death.moreLimbs` | 0.35 | Chance a rolled limb cut takes the next nearest limb too, and a third at the same chance again. |
 | `gore.followUpCuts` | `true` | One swing cuts everything it went through (both arms and her body, say). `false`: one cut a swing, her body when the blade went through it, else the limb it met; no extra limbs from `moreLimbs` either. A laser trap still cuts along its beam. F3 → Follow-up Cuts. |
 | `gore.bladeFollow` | 0.8 | Hit Decides in F3. Share of deaths with a tracked blade that the blade alone decides; the rest roll `gore.death`. At `1` most deaths were waist cuts or splits, as a blade mostly crosses her body. |
@@ -63,7 +57,7 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | `gore.asyncLoad` | `true` | The cuts' effects, materials and sounds load ahead through the game's async loader (no stutters at the start); `false`: one at a time on the game thread. |
 | `gore.afterHits.enabled` | `true` | Enemies still swinging at her body cut it again: in an attack, the weapon at `minSpeed` (500) cm/s or more within `reach` (25) cm of her. |
 | `enemies.grab.enabled` | `true` | A death in an enemy's grab waits for the grab to end (at most `most`, 6 s): a limb or the head the killing blow cuts falls off at once; the ragdoll, a split or a cut across her waist come as it lets go. |
-| `gore.smash.enabled` | `true` | Experimental. A blunt killing blow (a hammer, a fist, a stomp) smashes the arm, leg, head or upper body it hit instead of cutting it (no blow seen: rolled on the death odds): the part vanishes, the game's own meat chunks and a brief spray of falling blood droplets fly out where it was, proportional to the remaining part, and the stump stays as a cut's. An upper-body smash leaves only small silent leg twitches. What hit her is told by name (the enemy's weapon, the bone it swung, the enemy itself: `smash.sharp` / `smash.blunt` in `tune.lua`); blades still cut. F3 → Blunt Smash. `gore.smash.always` is off by default: with it on, every death smashes, to try it. |
+| `gore.smash.enabled` | `true` | A blunt killing blow (a hammer, a fist, a stomp) smashes the arm, leg, head or upper body it hit instead of cutting it (no blow seen: rolled on the death odds): the part vanishes, the game's own meat chunks and a brief spray of falling blood droplets fly out where it was, proportional to the remaining part, and the stump stays as a cut's. An upper-body smash leaves only small silent leg twitches. What hit her is told by name (the enemy's weapon, the bone it swung, the enemy itself: `smash.sharp` / `smash.blunt` in `tune.lua`); blades still cut. F3 → Blunt Smash. `gore.smash.always` is off by default: with it on, every death smashes, to try it. |
 | `gore.smash.fullBody` | `true` | Broad, centered impacts can smash the whole body. F3 → Full-Body Smashes. Estimated coverage of the upper and lower trunk governs eligibility; narrow hits and unknown hit sizes stay local. Earlier cuts prevent a full-body result. |
 | `gore.smash.fullBodyChance` | `0.5` | Maximum full-body chance (0–1), reduced by estimated body coverage squared; a simultaneous volley adds 0.1 per extra impact, up to +0.3 (an explicit 0 stays never). Even 100% cannot turn a narrow hit into a full-body smash. Measured impact area also guides local targeting; Custom Smash Mix remains an explicit category override. |
 | `gore.smash.overrideTargets` | `false` | Optional Custom Smash Mix: choose limb, head or upper body by `gore.smash.targetWeights` relative weights. A limb choice uses the nearest limb to the hit. All weights zero falls back to ordinary hit targeting. |
@@ -94,7 +88,7 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | `stains.wash.enabled` | `true` | Swimming gradually washes blood and dirt off completely. |
 | `stains.rest` | `true` | Camp rest cleans her skin; a new life starts clean. |
 | `stains.fade` | `0` | Minutes to fade without healing or water (`0`: never). |
-| `convulse.enabled` | `true` | After death her face moves for a while with quiet breaths and moans. Beheading or a head smash leaves silent leg spasms when Death Movements is on. `convulse.body = true` adds full-body spasms to ordinary deaths. |
+| `convulse.enabled` | `true` | After death her face moves for a while with quiet breaths and moans. Beheading or a head smash leaves silent torso and leg spasms when Death Struggle is on. Enable `convulse.body` (F3 → Death → Body Convulsions) to add full-body spasms to any ragdoll death. |
 | `gore.voice.enabled` | `true` | Her own death cry. |
 | `gore.voice.asHer` | `true` | Played as Tachy, Raven or Scarlet (the Stellar Blade Play As mod, or any mod putting their meshes on Eve), her death cry and the breaths and moans after it are that character's own recordings (`false`: Eve's). Not with `gore.voice.sounds` set. |
 | `gore.deathFace.enabled` | `true` | A dead face on her as she dies, her eyes closing (`false`: the game's own, gone a second in). |
@@ -102,6 +96,7 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | `convulse.voice.enabled` | `true` | The quiet breaths and moans after her death (`false`: silent). |
 | `convulse.voice.volume` | `1.0` | How loud those breaths and moans are, times the default (`0.5`: half). |
 | `convulse.neck.enabled` | `true` | Her neck straining after her death: her head trying to lift or turn, shaking with the effort, dropping back, then sharp jerks (`false`: her head lies still). |
+| `convulse.body` | `false` | Full-body convulsions (torso arching, chest heaving, leg spasms) on any ragdoll death, even with nothing cut off. F3 → Death → Body Convulsions. |
 | `deathMoves` | `true` | After a ragdoll death with a limb cut off, or cut across the waist, she struggles on the floor over her last seconds (a hand on the stump or going out to it, trying to sit up or crawl; after a waist cut her upper body clutches the wound and crawls), and her arms swing in her last movements (`false`: her body lies still, her face and breathing still move). F3 → Death → Death Struggle. |
 | `struggle.strength` | `1.0` | How hard she moves in the struggle, times the default. F3 → Death → Struggle Strength. |
 | `struggle.length` | `1.0` | How long the struggle lasts, times the default (5-8 s). F3 → Death → Struggle Length. |
@@ -114,7 +109,7 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | `fewerGC` | `false` | Fewer garbage collection hitches: the engine no longer forces a pass every time it unloads part of the map (its regular pass once a minute still runs). Off puts the game's own behaviour back. |
 | `customizedRagdoll` | `false` | Support for [Customized Ragdoll](https://www.nexusmods.com/stellarblade/mods/3884) (settings.lua only, out of the F3 menu): its death camera instead of the Free Camera, and the death screen up at once but invisible, its F / R working with no holding needed (Shift+F4 shows it). This mod's ragdoll, cuts, struggle and face stay as they are. |
 | `hideHud` | `true` | The HUD (HP bar, skills, minimap, notices) is hidden through her death and comes back when she is up again. The death screen still follows `deathScreen`. |
-| `reviveAt` | 10 | Seconds into her death the screen comes up with `"delay"`. |
+| `reviveAt` | 8 | Seconds into her death the screen comes up with `"delay"`. |
 | `holdPad` | D-pad down + R1 | Shift+F4 on the controller, both held for `holdPadFor` (1 s) (`false`: none). |
 | `menuPadIcons` | `"playstation"` | The settings menu's controller key icons: `"playstation"` or `"xbox"` (also in the menu). |
 | `menuPause` | `true` | The F3 menu pauses the game while it is open: enemies, physics, a death and the mod's own work all wait till it closes. `false`: the world goes on under it (she doesn't move). |
@@ -127,14 +122,13 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | `cameraBodyBone` | `"upper"` | Which part of her it follows and turns round: `"upper"` (her chest) or `"pelvis"`. |
 | `cameraTrack` | 2.5 | With `cameraBody` off, how closely it slides after her (0: it stays where she died). |
 | `cameraMove` | 400 | Flying speed, cm a second (up to 15 m from where it started). |
-<!-- | `deathSkip` | `true` | Esc on her death fast forwards to the death screen instead of the wait. | -->
 | `holdDown` | `true` | Knocked down, she stays on the floor till you dodge or jump (the game's fast getup); `false`: she gets up on her own after a second, as in the game. Air juggles' knockdowns aren't held. |
 | `enemies.enabled` | `true` | Cuts on the humanoid enemies you kill. |
 | `enemies.cutChance` | `1.0` | Chance a kill cuts something off (0-1). |
 | `enemies.pushScale` | `1.0` | Times the game's own throw of a dying enemy (`0`: it drops on the spot, `2`: twice as far). Works with the cuts off too. |
 | `enemies.push` | 0 | Cm a second every dying enemy is pushed along the blow on top. |
 | `enemies.attackDown` | `true` | Enemies keep attacking her while she is knocked down (`false`: they wait till she is up, as in the game). Still in the works (it does little yet): settings.lua only, out of the F3 menu. |
-| `enemies.afterDeath.enabled` | `false` | Being tested: after her death the enemies around her keep at her body for `time` (10) s, playing their own attacks at it, and their weapons cut it (Hits After Death). F3 → Attacks After Death (Experimental). |
+| `enemies.afterDeath.enabled` | `false` | Being tested: after her death the enemies around her keep at her body for `time` (30) s, playing their own attacks at it, and their weapons cut it (Hits After Death). F3 → Attacks After Death (Experimental). |
 | `bosses.enabled` | `false` | Sandbox Bosses (experimental): F3 → Sandbox → Spawn Boss brings Tachy, Raven, Scarlet or a Royal Guard Sister (`bosses.pick`; Scarlet needs her DLC) in 7 m in front of Eve, anywhere, fighting at once. Killed, a boss dies like any enemy: no death cutscene, no phase change to wait out; it is cut, struggles on the floor (`bosses.struggle`, with Death Struggle on) and wears a dead face (`bosses.face`, with Death Expression on). Their HP and shield are `bosses.hpScale` (25%) of the game's. `bosses.passive` (Passive Bosses) keeps a spawned one standing still, never attacking (its own behaviour tree stopped, its AI controller off it). Its phases' HP floors (the game's `MinimumHP` effects, and Scarlet's immortality) are off while one you spawned is up, so a phase change it can't play (a passive one's, or Scarlet's outside her arena) never holds it up: its HP goes to 0 and it dies. One still up at 0 HP is taken down after `bosses.zeroWait` s (`bosses.zeroKill`). While one you spawned is up, that boss is mortal everywhere, a story fight with it too, and no boss has its phase floors; once none is, the game's own boss is back. Remove Spawned takes them all away. |
 | `smoothAnim` | `false` | Every character animated every frame. The engine skips animation frames on characters further off or small on screen, which can look choppy next to a smooth world, most when they run. Costs some CPU with many characters around. |
 | `verboseLog` | `false` | A detailed log (every death's bone speeds, each cut stage, every slow frame...), for a bug report when asked for one. Off, slow frames are summed up once a minute. |
@@ -142,7 +136,7 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 
 In game, **F3** (on a controller LB + RB + L3, `menuPad`) opens a menu with most of these, in the look of the game's own settings screen: the game pauses while it is open (`menuPause`), Q/E (LB/RB) switch the tab, the arrow keys pick (Up/Down) and change (Left/Right, or < and >), R (Y / Triangle) puts the open tab back to `settings.lua`, Enter / A presses, Backspace / B or F3 closes. The mouse works too: hover picks, click presses (or steps, on a value's arrows), the wheel scrolls. Its key hints are the game's own icons, the keyboard's or the controller's, whichever you used last (`menuPadIcons`: Xbox or PlayStation buttons). Changes apply at once and are saved to `menu.lua` next to `settings.lua`, which they win over (a change to a setting the menu no longer has is dropped from it as the menu starts) ("Reset to settings.lua" deletes it). The menu needs no `FText_Constructor.lua` in `UE4SS_Signatures` (disable it as described in Install: when enabled, it can close the game at launch). If F3 does nothing, the log's `menu:` lines say why; `settings.lua` sets everything without the menu.
 
-F3 → Mod → Grouped Layout (Experimental) puts related options together and shows the row position; turn it off to restore the previous ordering immediately. Sub-options are dimmed when their parent setting is off, but remain selectable so you can adjust them in advance.
+F3 → Mod → Grouped Layout puts related options together and shows the row position; turn it off to restore the previous ordering immediately. Sub-options are dimmed when their parent setting is off, but remain selectable so you can adjust them in advance.
 
 Every key of the mod can be changed in the menu's Keys tab: Enter on an action, then press the new key, with Ctrl, Shift or Alt if you like (Backspace cancels). A key another action had is swapped onto the old one. In `settings.lua` it's `keys = { split = "Ctrl+F11", menu = "Ctrl+F3" }` (UE4SS's key names: `F1`-`F12`, `A`-`Z`, `ZERO`-`NINE`, `NUM_ZERO`-`NUM_NINE`, `INS`, `DEL`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`; `"None"` unbinds one). The test keys show there only with Developer Keys on. The actions: `menu`, `hold`, `photo`, `slowmo`, `cameraBone` (C: the death camera follows her upper body or her pelvis, needs its F3 → Camera toggle on), and the test keys `slice`, `split`, `smash`, `ragdoll`, `recover`, `face`, `death`, `blade`, `spawn`, `nextEnemy`, `spawner`, `kill`, `glass`. Another mod on the same key (a body slider's menu on F11) still gets it too, so move ours off it.
 

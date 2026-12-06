@@ -72,7 +72,11 @@ rm -rf "${OLDS[@]}"
 if [[ -d $NEW ]]; then
   find "$NEW" -mindepth 1 -maxdepth 1 ! -name stellarbladegore.log ! -name stellarbladegore.log.old -exec rm -rf -- {} +
 fi
-cp -r "$ROOT/ue4ss/StellarBladeGore" "$MODS/"
+mkdir -p "$NEW/Scripts"
+for script in "$ROOT/ue4ss/StellarBladeGore/Scripts"/*.lua; do
+  case ${script##*/} in settings.lua|menu.lua) continue ;; esac
+  cp "$script" "$NEW/Scripts/"
+done
 for f in settings.lua menu.lua; do [[ -f $KEEP/$f ]] && mv "$KEEP/$f" "$NEW/Scripts/$f"; done
 cp "$KEEP"/* "$NEW/" 2>/dev/null || true
 rm -rf "$KEEP"
