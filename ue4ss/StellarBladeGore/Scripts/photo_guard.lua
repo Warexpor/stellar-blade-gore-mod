@@ -57,6 +57,7 @@ function screen.photo_guard(pawn, mesh)
   screen.watchFreeze = screen.frozenMesh ~= nil or gore.pieceHid ~= nil or (gore.cuts_on(mesh)) > 0
   if not screen.watchFreeze then screen.clock, screen.stopped = nil, nil end
   if screen.photoOn then return screen.photo_watch(pawn, mesh) end
+  if screen.photo_coll_tick then screen.photo_coll_tick() end
   local a = mesh:GetAddress()
   local cut = (gore.cuts_on(mesh)) > 0
   local why = cut and "a piece is off her"

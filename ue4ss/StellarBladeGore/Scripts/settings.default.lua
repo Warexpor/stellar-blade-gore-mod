@@ -6,14 +6,12 @@ return {
   gore = {
     enabled = true,            -- false: disables cuts and their blood effects
     uncutPool = false,         -- blood pool under Eve's ragdoll when cuts are off
-    -- hitMarks = { enabled = false },  -- Parked. Healing fades scars left by surviving hits.
     deathFluid = { enabled = false, lactation = { enabled = false } }, -- Independent after-death fluid effects.
     death = {                  -- relative odds of what her death does when the blow doesn't decide it
       limb = 42,               --   an arm or leg off
       head = 25,               --   beheaded
       torso = 15,              --   cut in half at the waist
       split = 18,              --   cut in half top to bottom (when the blow doesn't decide; a blade down her length splits too)
-      -- diagonal = 15,        --   (parked for now) cut diagonally from over a shoulder to the other hip
       moreLimbs = 0.35,        --   chance a limb cut takes another limb too (and a third, at the same chance again)
     },
     noSplits = true,           -- true: she is never split top to bottom, by any blow, roll or hit after death (the
@@ -22,9 +20,6 @@ return {
                                -- a swing, her body when it went through it (a laser trap still cuts along its beam)
     bladeFollow = 0.8,         -- share of deaths with a tracked blade where the blade alone decides the cut; the rest
                                -- roll the odds above (1: always the blade, mostly waist cuts and splits)
-    -- diagonal = {          (parked for now)
-    --   enabled = true,          -- diagonal cuts, rolled or from a slanting blade (false: never)
-    -- },
     oddsNear = {
       enabled = true,          -- the odds above follow where the blow landed: a part far from the hit isn't rolled
                                -- (a waist swing never beheads). Odds whose only kind is far from it still roll it
@@ -52,8 +47,8 @@ return {
                                -- (blades still cut)
     lowArm = {
       enabled = false,         -- a hit that leaves her HP under a quarter cuts an arm off; she fights on without
+                               -- it (returns after she gets up from a camp rest, or at her next life)
       settledCopy = false,     -- experimental: move the settled arm to a separate mesh
-                               -- it (it dissolves back in at a camp rest, or comes back at her next life)
       side = "hit",            -- which arm: "hit" the one on the side the blow landed on, "left", "right" or
                                -- "either" (one at random each time)
       below = 0.25,            -- the share of her HP (0-1) a hit has to leave her under for it to come off
@@ -103,6 +98,7 @@ return {
       enabled = true,          --   her neck straining and twitching: her head trying to lift or turn, shaking, and
                                --   dropping back, sharp jerks after (false: her head lies still)
     },
+    body = false,              --   her torso and legs convulsing too on any ragdoll death, even with nothing cut off
   },
   deathMoves = true,           -- her body moving after a ragdoll death. Maimed (a limb off, or cut across the waist),
                                -- she struggles on the floor over her last seconds: a hand on the stump or going out
@@ -131,10 +127,9 @@ return {
                                 --   (false: the key does nothing; F3 → Camera turns it on)
   cameraTrack = 2.5,           --   (cameraBody off) how closely it slides after her body, on the level, till you fly it (0: it stays put)
   cameraMove = 400,            --   flying speed, cm a second
-  -- deathSkip = true,         -- Esc on her death fast forwards to the death screen (parked for now)
   deathSlowmo = {
     enabled = true,           -- slow motion on her death: the game runs slower for a few seconds so the damage
-                              --   reads, then time goes back well before the death screen (Esc's fast forward wins)
+                              --   reads, then time goes back well before the death screen
     speed = 0.15,             --   game speed while it lasts, any fraction of full speed
     duration = 2.5,           --   real seconds it lasts, no upper limit
     easeOut = 1.2,            --   seconds gliding back to full speed after (0: back at once)
@@ -163,7 +158,7 @@ return {
                                -- hides it again once it is up (she stays down till you press it again)
   reviveAt = 8,                -- the death screen (and the revive item's) held hidden this many seconds into the death
   fewerGC = false,            -- fewer garbage collection hitches: no forced pass each time the game unloads part of
-                              -- the map (its regular pass a minute still runs); on by default, off: the game's own behaviour
+                              -- the map (its regular pass a minute still runs); off by default (the game's own behaviour)
   customizedRagdoll = false,  -- with Customized Ragdoll (Nexus 3884) installed: its death camera, and the death screen
                               -- up at once but invisible, F / R still working (Shift+F4 shows it); this mod's ragdoll,
                               -- cuts and struggle as ever
@@ -184,7 +179,7 @@ return {
                                -- works with the cuts off too
     push = 0,                  -- cm/s every dying enemy is pushed along the blow on top (0: none)
   },
-  spawner = {                  -- experimental entity spawner (F3 → Spawner), available without dev
+  spawner = {                  -- experimental entity spawner (F3 → Spawner, requires dev = true)
     pick = "M_SkullSword",     -- the NPC the Spawn button and F5 spawn (a kinds alias, a boss key, or "custom")
     id = 0,                    -- a CharacterTable ID spawned instead of the pick (0: the pick)
     count = 1,                 -- how many each Spawn makes (1-9), in a row across in front of her

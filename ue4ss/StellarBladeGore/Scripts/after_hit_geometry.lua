@@ -79,9 +79,81 @@
     return segs
     end
   end
-  local function geometry(mesh, best, cfgReach, is_cut, pre)
-    local segs = pre or build_segs(mesh, is_cut)
+  local function dist_xy(a, b)
+    local dx, dy = a.X - b.X, a.Y - b.Y
+    return math.sqrt(dx * dx + dy * dy)
+  end
+  local function seg_dist_ground(a, b, p)
+    local d3 = seg_dist(a, b, p)
+    local dx, dy = b.X - a.X, b.Y - a.Y
+    local denom = dx * dx + dy * dy
+    local t = denom > 1e-8 and math.max(0, math.min(1, ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / denom)) or 0
+    local cx, cy, cz = a.X + dx * t, a.Y + dy * t, a.Z + (b.Z - a.Z) * t
+    local dz = cz - p.Z
+    if dz >= -30 and dz <= 140 then
+      return math.min(d3, math.sqrt((cx - p.X) * (cx - p.X) + (cy - p.Y) * (cy - p.Y)))
+    end
+    return d3
+  end
+  local function seg_seg_ground(p1, q1, p2, q2)
+    local d3, c1, c2 = seg_seg(p1, q1, p2, q2)
+    -- Standing enemies attacking a lying corpse swing at chest height (60-130 cm above the floor).
+    -- Evaluate horizontal segment crossing when the weapon passes within that vertical band over her body.
+    local a1, b1 = { X = p1.X, Y = p1.Y, Z = 0 }, { X = q1.X, Y = q1.Y, Z = 0 }
+    local a2, b2 = { X = p2.X, Y = p2.Y, Z = 0 }, { X = q2.X, Y = q2.Y, Z = 0 }
+    local dxy, h1, h2 = seg_seg(a1, b1, a2, b2)
+    local l1 = dist_xy(p1, q1)
+    local l2 = dist_xy(p2, q2)
+    local s = l1 > 1e-4 and math.max(0, math.min(1, dist_xy(p1, h1) / l1)) or 0
+    local t = l2 > 1e-4 and math.max(0, math.min(1, dist_xy(p2, h2) / l2)) or 0
+    local z1 = p1.Z + (q1.Z - p1.Z) * s
+    local z2 = p2.Z + (q2.Z - p2.Z) * t
+    local dz = z1 - z2
+    if dz >= -30 and dz <= 140 and dxy < d3 then
+      return dxy, { X = h1.X, Y = h1.Y, Z = z1 }, { X = h2.X, Y = h2.Y, Z = z2 }
+    end
+    return d3, c1, c2
+  end
+  local function evaluate(segs, best, cfgReach, blades, seg_seg_fn, seg_dist_fn)
     local at, d, bone, allow
+    for _, s in ipairs(segs) do
+      local lim = math.min(s.r + (best.steps and 4 or 20), cfgReach)
+      if best.steps and #blades > 0 then
+        for _, bl in ipairs(blades) do
+          local dd, c2
+          if bl.q then
+            dd = s.b and select(1, seg_seg_fn(bl.a, bl.q, s.a, s.b)) or seg_dist_fn(bl.a, bl.q, s.a)
+            c2 = s.a
+          elseif s.b then
+            local closest
+            dd, closest, c2 = seg_seg_fn(bl.a, bl.b, s.a, s.b)
+          else
+            local da = seg_dist_fn(bl.a, bl.b, s.a)
+            dd, c2 = da, s.a
+          end
+          if dd and (not d or dd - lim < d - allow) then at, d, bone, allow = c2, dd, s.bone, lim end
+        end
+        for _, st in ipairs(best.steps) do
+          local dd, c2
+          if s.b then
+            local closest
+            dd, closest, c2 = seg_seg_fn(st[1], st[2], s.a, s.b)
+          else dd, c2 = seg_dist_fn(st[1], st[2], s.a), s.a end
+          if dd and (not d or dd - lim < d - allow) then at, d, bone, allow = c2, dd, s.bone, lim end
+        end
+      else
+        local dd, c2
+        if s.b then
+          local closest
+          dd, closest, c2 = seg_seg_fn(best.p, best.q, s.a, s.b)
+        else dd, c2 = seg_dist_fn(best.p, best.q, s.a), s.a end
+        if dd and (not d or dd - lim < d - allow) then at, d, bone, allow = c2, dd, s.bone, lim end
+      end
+    end
+    return at, d, bone, allow
+  end
+  local function geometry(mesh, best, cfgReach, is_cut, pre, groundSwing)
+    local segs = pre or build_segs(mesh, is_cut)
     -- Blade sweep: the blade segment at sampled fractions of this step (every ~15 cm of travel, up to 8
     -- samples), so a fast swing cannot tunnel past a limb between endpoints. Hand/claw motion (no blade
     -- mesh) is a single moving point instead. Weapon bounds are used as-is; only the tolerance shrank.
@@ -105,41 +177,16 @@
         for _, st in ipairs(best.steps) do blades[#blades + 1] = { a = st[1], b = st[1], q = st[2] } end
       end
     end
-    for _, s in ipairs(segs) do
-      local lim = math.min(s.r + (best.steps and 4 or 20), cfgReach)
-      if best.steps and #blades > 0 then
-        for _, bl in ipairs(blades) do
-          local dd, c2
-          if bl.q then
-            dd = s.b and select(1, seg_seg(bl.a, bl.q, s.a, s.b)) or seg_dist(bl.a, bl.q, s.a)
-            c2 = s.a
-          elseif s.b then
-            local closest
-            dd, closest, c2 = seg_seg(bl.a, bl.b, s.a, s.b)
-          else
-            local da = seg_dist(bl.a, bl.b, s.a)
-            dd, c2 = da, s.a
-          end
-          if dd and (not d or dd - lim < d - allow) then at, d, bone, allow = c2, dd, s.bone, lim end
-        end
-        for _, st in ipairs(best.steps) do
-          local dd, c2
-          if s.b then
-            local closest
-            dd, closest, c2 = seg_seg(st[1], st[2], s.a, s.b)
-          else dd, c2 = seg_dist(st[1], st[2], s.a), s.a end
-          if dd and (not d or dd - lim < d - allow) then at, d, bone, allow = c2, dd, s.bone, lim end
-        end
-      else
-        local dd, c2
-        if s.b then
-          local closest
-          dd, closest, c2 = seg_seg(best.p, best.q, s.a, s.b)
-        else dd, c2 = seg_dist(best.p, best.q, s.a), s.a end
-        if dd and (not d or dd - lim < d - allow) then at, d, bone, allow = c2, dd, s.bone, lim end
+    -- Always prefer genuine 3D contact first; only fall back to the standing-swing vertical band
+    -- when an afterDeath ground attack passes above her lying body without 3D contact.
+    local at, d, bone, allow = evaluate(segs, best, cfgReach, blades, seg_seg, seg_dist)
+    if groundSwing and (not at or not allow or d > allow) then
+      local gat, gd, gbone, gallow = evaluate(segs, best, cfgReach, blades, seg_seg_ground, seg_dist_ground)
+      if gat and gallow and gd <= gallow then
+        return gat, gd, gbone, gallow, true
       end
     end
-    return at, d, bone, allow
+    return at, d, bone, allow, false
   end
   return geometry, build_segs
 end

@@ -89,33 +89,6 @@ local function split_plane(q)
   return at, n, from
 end
 
--- a diagonal cut (tune.gore.diagonal): from lift cm over one shoulder's joint ("R" or "L") down across her to hip cm
--- over the other hip's joint and out cm out past it, the plane holding her front-to-back axis, as she is now. Her half
--- keeps the head and the other arm, the copy that arm and both legs. By the joints, not an angle, so the limbs always
--- fall to those halves: 33-40 degrees off her spine with jitter cm on lift and hip (jit). At 30 her far hip's skin rode
--- her chest once her spine broke and shifted 9 cm at the cut on a bent spine (harness, real_split.c DIAG). Returns
--- the plane's point and normal (the head's side), its angle off her spine, lift and hip
-function M.diag_plane(mesh, side, jit)
-  local d = cfg().diagonal or {}
-  local pel, head = bone_loc(mesh, "Bip001-Pelvis"), bone_loc(mesh, "Bip001-Head")
-  local sh = bone_loc(mesh, side == "R" and "Bip001-R-UpperArm" or "Bip001-L-UpperArm")
-  local hp = bone_loc(mesh, side == "R" and "Bip001-L-Thigh" or "Bip001-R-Thigh")
-  if not (pel and head and sh and hp) then return nil end
-  local axis = norm(sub(head, pel))
-  local r = axis and M.her_right(mesh, axis)
-  if not r then return nil end
-  local j = jit and math.max(tonumber(d.jitter) or 2, 0) or 0
-  local lift = (tonumber(d.lift) or 6) + (math.random() * 2 - 1) * j
-  local hip = (tonumber(d.hip) or 8) + (math.random() * 2 - 1) * j
-  local s = side == "R" and 1 or -1
-  local top = add(sh, scale(axis, lift))
-  local bot = sub(add(hp, scale(axis, hip)), scale(r, s * (tonumber(d.out) or 7)))
-  local dl = norm(sub(bot, top))
-  local n = dl and norm(cross(dl, cross(axis, r)))
-  if not n then return nil end
-  if dot(n, axis) < 0 then n = scale(n, -1) end
-  return top, n, math.deg(math.acos(math.max(-1, math.min(1, -dot(dl, axis))))), lift, hip
-end
 -- a blade's plane n against her (axis: up her spine, r: her right): the angle its line across her front runs off her
 -- spine (0 down her length, 90 across), whether it faces her front or back more than ALONG (a slab, not a cut through
 -- her), and the shoulder it comes down from ("R" when it runs down towards her left)

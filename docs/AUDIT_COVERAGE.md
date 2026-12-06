@@ -1,4 +1,4 @@
-# Audit coverage (work in progress)
+# Audit coverage (completed 0.7.5 audit)
 
 A checked executable source file has been read through for the current audit. Generated data files are checked structurally and identified separately; their source data still requires independent comparison where noted. Unchecked files may have been sampled or reviewed in an earlier pass but still need a complete file-level pass. A check is not a guarantee of runtime correctness.
 

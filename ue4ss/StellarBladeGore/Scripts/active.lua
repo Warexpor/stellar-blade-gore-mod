@@ -1288,49 +1288,6 @@ local function roll_report(mesh, base)
   return table.concat(parts, ", ")
 end
 
--- the buzz hunt (tune.active.bisect, temporary): F7 / F11 ragdolls take turns at three setups, and the first two
--- seconds log which bodies shake (angular velocity flipping round between ticks). She buzzed in every joint in mid-air
--- (eighteenth playtest) with self-collision off, the tiny hard limits locked and tone off on the split
-local VARIANTS = { "as it is", "plain engine ragdoll (no masses, spin caps, clamp or tone)", "heavy accessories (0.4 kg at least, up to 1 kg)" }
-local bisect_n = 0
-local function variant_cfg(g, v)
-  if v ~= 3 then return g end
-  return setmetatable({ accessoryShare = 1.0, accessoryMinKg = 0.4, accessoryMaxKg = 1.0 }, { __index = g })
-end
-local function buzz_tick(comps)
-  run.buzz = run.buzz or {}
-  for i, comp in ipairs(comps) do
-    if valid(comp) then
-      local key = addr(comp) or i
-      local per = run.buzz[key]
-      if not per then per = { i = i, names = bodies(comp), b = {} }; run.buzz[key] = per end
-      for _, b in ipairs(per.names) do
-        local w = try(function() local x = comp:GetPhysicsAngularVelocityInDegrees(FN[b]); return vec(x.X, x.Y, x.Z) end)
-        if w then
-          local e = per.b[b] or { n = 0, flips = 0, sum = 0 }
-          per.b[b] = e
-          local l = len(w)
-          if e.w and l > 90 and len(e.w) > 90 and (w.X * e.w.X + w.Y * e.w.Y + w.Z * e.w.Z) < 0 then e.flips = e.flips + 1 end
-          e.w, e.n, e.sum = w, e.n + 1, e.sum + l
-        end
-      end
-    end
-  end
-end
-local function buzz_report()
-  local list = {}
-  for _, per in pairs(run.buzz or {}) do
-    for b, e in pairs(per.b) do
-      if e.n > 0 then list[#list + 1] = { name = string.format("%d/%s", per.i, b:gsub("Bip001%-", "")), f = e.flips / e.n, m = e.sum / e.n } end
-    end
-  end
-  table.sort(list, function(x, y) return x.f > y.f or (x.f == y.f and x.m > y.m) end)
-  local parts, shaking = {}, 0
-  for _, e in ipairs(list) do if e.f >= 0.2 then shaking = shaking + 1 end end
-  for i = 1, math.min(10, #list) do parts[#parts + 1] = string.format("%s %.0f%% (%.0f deg/s)", list[i].name, list[i].f * 100, list[i].m) end
-  return string.format("%d of %d bodies flipping on 20%%+ of ticks; top: %s", shaking, #list, table.concat(parts, ", "))
-end
-
 -- kind: "death" or "sandbox"; dir: the blow's direction for the impact (sandbox), or where it came from when the
 -- game's death key gives no impulse (death)
 -- A cape hung off the upper arms (CH_P_EVE_09: Ab_CapeL/R01-07 jointed to the arm's twist bone, 10 degrees a link)
@@ -1547,20 +1504,11 @@ function M.start(pawn, mesh, kind, dir)
     phase("joint probes")
   end
   extra = {}
-  if g.bisect and kind == "sandbox" then
-    bisect_n = bisect_n + 1
-    run.variant = (bisect_n - 1) % #VARIANTS + 1
-    log(string.format("bisect: ragdoll %d is variant %d, %s", bisect_n, run.variant, VARIANTS[run.variant]))
-    g = variant_cfg(g, run.variant)
-  end
-  local plain = run.variant == 2
   local parts = {}
-  if not plain then
-    parts[#parts + 1] = set_masses(mesh, g, run); phase("masses")
-    parts[#parts + 1] = cap_spin(mesh, g); phase("spin")
-    parts[#parts + 1] = hang_capes(pawn, mesh, g); phase("capes")
-    parts[#parts + 1] = jiggle(pawn, mesh, g); phase("jiggle")
-  end
+  parts[#parts + 1] = set_masses(mesh, g, run); phase("masses")
+  parts[#parts + 1] = cap_spin(mesh, g); phase("spin")
+  parts[#parts + 1] = hang_capes(pawn, mesh, g); phase("capes")
+  parts[#parts + 1] = jiggle(pawn, mesh, g); phase("jiggle")
   if kind == "death" then
     parts[#parts + 1] = momentum(mesh, g)
     -- the death key pushes after ImpulseDelayTime (0.01 s), so its direction is read a couple of ticks later
@@ -1570,9 +1518,9 @@ function M.start(pawn, mesh, kind, dir)
   end
   -- (not on a quiet one, from an animated fall's end pose: her animation goes on to a standing pose under it, and
   -- the tone would pull her towards that)
-  if not plain and kind ~= "quiet" then parts[#parts + 1] = tone_start(pawn, mesh, g) end
-  if not plain then parts[#parts + 1] = neutral_start(mesh, kind) end
-  if kind == "death" and not plain then
+  if kind ~= "quiet" then parts[#parts + 1] = tone_start(pawn, mesh, g) end
+  parts[#parts + 1] = neutral_start(mesh, kind)
+  if kind == "death" then
     parts[#parts + 1] = grip_start(mesh, g)
     parts[#parts + 1] = drop_weapons(pawn, mesh, g, function(w) return not gripped[addr(w) or 0] end)
   else
@@ -1742,10 +1690,10 @@ end
 -- (settle.splitMost)
 function M.add_body(comp)
   if not valid(comp) then return end
-  local g = variant_cfg(cfg(), run and run.variant)
+  local g = cfg()
   -- its cape hung off the shoulder as hers is: on the asset's joint to the upper arm it whipped about and stretched
   -- (playtest, CH_P_EVE_09). The joints go with the others in M.stop
-  local masses = not (run and run.variant == 2) and (set_masses(comp, g) .. cap_spin(comp, g, nil, true))
+  local masses = set_masses(comp, g) .. cap_spin(comp, g, nil, true)
   local hung = ""
   if masses and run and run.hung then
     local pawn = try(function() return comp:GetOwner() end)
@@ -1761,7 +1709,7 @@ function M.add_body(comp)
   tone_stop()
   run.toneDone = true
   neutral_stop("at the split")
-  log(string.format("split: %s, her half%s", had and "tone off" or "no tone", run.variant == 2 and "" or cap_spin(run.mesh, g, nil, true)))
+  log(string.format("split: %s, her half%s", had and "tone off" or "no tone", cap_spin(run.mesh, g, nil, true)))
 end
 
 -- the tone's strength now (the fade, or what settling left of it)
@@ -1876,7 +1824,7 @@ local function clamp_flung(comp, s, ci)
 end
 local function clamp_spin()
   local s = cfg().spin or {}
-  if s.enabled == false or s.clamp == false or run.asleep or run.held or run.variant == 2 then return end
+  if s.enabled == false or s.clamp == false or run.asleep or run.held then return end
   local comps = { run.mesh }
   for _, c in ipairs(extra) do comps[#comps + 1] = c end
   local main, ends = s.main or 720, s.ends or 360
@@ -2316,14 +2264,6 @@ function M.tick(dt, mark)
   -- a piece cut off a living Eve settles too: lying on the floor it shook and spun like her ragdoll did before the
   -- settle check (fifteenth playtest's waist cut); only its own bodies are watched and put to sleep (own: her hair
   -- and jiggle simulate too)
-  if cfg().buzzLog and run.t <= 2.0 and not run.piece then
-    local comps = { run.mesh }
-    for _, c in ipairs(extra) do comps[#comps + 1] = c end
-    buzz_tick(comps)
-  elseif run.buzz and not run.buzzed then
-    run.buzzed = true
-    log(string.format("buzz over the first 2 s%s: %s", run.variant and (" (variant " .. run.variant .. ")") or "", buzz_report()))
-  end
   mark("ragdoll")
   neutral_tick()
   mark("ragdoll: neutral pose")

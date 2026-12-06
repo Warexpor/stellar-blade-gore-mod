@@ -46,20 +46,33 @@ function screen.cloth_meshes(pawn)
   return out
 end
 -- the collision taken off her meshes, given back (each kept, asked alive first: a level change frees them)
-function screen.cloth_restore(noSimReset)
+-- If the native lifetime bridge fails transiently, keep the already-indexed snapshot for bounded retries
+-- unless dropOnFail is set (e.g. a ragdoll is taking over collision right now).
+local RESTORE_TRIES = 10
+function screen.cloth_restore(noSimReset, dropOnFail)
   local list = screen.clothColl
+  if not list or #list == 0 then screen.clothColl = nil; return 0 end
+  if not goreCtx.alive_ask(list) then
+    list.tries = (list.tries or 0) + 1
+    if dropOnFail or list.tries >= RESTORE_TRIES then
+      screen.clothColl = nil
+      log(string.format("cloth: collision restore dropped after %d bridge failure(s)%s",
+        list.tries, dropOnFail and " (ragdoll takeover)" or ""))
+    else
+      list.pending = true
+      list.noSimReset = list.noSimReset or noSimReset
+    end
+    return 0
+  end
   screen.clothColl = nil
-  if not list or #list == 0 then return 0 end
   local n = 0
-  if goreCtx.alive_ask(list) then
-    for _, k in ipairs(list) do
-      if k.alive and valid(k.obj) and try(function() k.obj:SetCollisionEnabled(k.was); return true end) then
-        n = n + 1
-        -- (its simulated hair kinematic for a moment: back onto the animation's pose, simulated again from there)
-        if k.sim and not noSimReset then
-          for _, b in ipairs(k.sim) do try(function() k.obj:SetAllBodiesBelowSimulatePhysics(FName(b), false, true) end) end
-          screen.clothSim = { k = k, at = os.clock() }
-        end
+  for _, k in ipairs(list) do
+    if k.alive and valid(k.obj) and try(function() k.obj:SetCollisionEnabled(k.was); return true end) then
+      n = n + 1
+      -- (its simulated hair kinematic for a moment: back onto the animation's pose, simulated again from there)
+      if k.sim and not noSimReset then
+        for _, b in ipairs(k.sim) do try(function() k.obj:SetAllBodiesBelowSimulatePhysics(FName(b), false, true) end) end
+        screen.clothSim = { k = k, at = os.clock(), tries = 0 }
       end
     end
   end
@@ -70,8 +83,9 @@ end
 -- (cloth_tick, the next tick) it put her hair's collision on again over the ragdoll's off, her head's bodies
 -- shoved by her own hair flew her 9 m up (playtest), and the query-only state was what the ragdoll's end put back
 function screen.cloth_give_back()
+  screen.clothSim = nil
   if not screen.clothColl then return end
-  local n = screen.cloth_restore()
+  local n = screen.cloth_restore(true, true)
   screen.cloth = nil
   log(string.format("cloth: her meshes' collision given back before her ragdoll (%d)", n))
 end
@@ -116,10 +130,20 @@ end
 -- her hair simulated again, a moment after the collision came back
 function screen.cloth_sim_tick()
   local s = screen.clothSim
-  if not s or os.clock() - s.at < 0.15 then return end
+  if not s then return end
+  if get_active() then screen.clothSim = nil; return end
+  if os.clock() - s.at < 0.15 then return end
+  if not goreCtx.alive_ask({ s.k }) then
+    s.tries = (s.tries or 0) + 1
+    if s.tries >= RESTORE_TRIES then
+      screen.clothSim = nil
+      log(string.format("cloth: hair simulation restart dropped after %d bridge failure(s)", s.tries))
+    end
+    return
+  end
   screen.clothSim = nil
   local n = 0
-  if goreCtx.alive_ask({ s.k }) and s.k.alive and valid(s.k.obj) then
+  if s.k.alive and valid(s.k.obj) then
     for _, b in ipairs(s.k.sim) do
       if try(function() s.k.obj:SetAllBodiesBelowSimulatePhysics(FName(b), true, true); return true end) then n = n + 1 end
     end
@@ -197,22 +221,27 @@ function screen.cloth_tick(pawn)
   end
   screen.cloth_sim_tick()
   screen.auto_f8(pawn)
+  if screen.clothColl and screen.clothColl.pending and not get_active() then
+    local n = screen.cloth_restore(screen.clothColl.noSimReset)
+    if not screen.clothColl then log(string.format("cloth: her meshes' collision given back on retry (%d)", n)) end
+  end
   c = screen.cloth
   local bodyOff = piece and screen.clothColl and (function()
     for _, k in ipairs(screen.clothColl) do if valid(k.obj) and k.obj:GetAddress() == piece:GetAddress() then return true end end
   end)()
-  if screen.clothColl and (get_active() or screen.photoOn or not c or bodyOff) then
-    local n = screen.cloth_restore()
+  if screen.clothColl and not screen.clothColl.pending and (get_active() or screen.photoOn or not c or bodyOff) then
+    local n = screen.cloth_restore(nil, get_active())
     log(string.format("cloth: her meshes' collision given back early (%d)%s", n, piece and ": a part is off her" or ""))
   end
   if not c or get_active() or screen.photoOn or (piece and c.i == 1) then return end
   local wait = screen.CLOTH_AFTER[c.i]
   if not wait then screen.cloth = nil; return end
   if os.clock() - c.at < wait then return end
+  if c.i == 1 and screen.clothColl then return end
   c.i = c.i + 1
   if c.i == 3 then
     local n = screen.cloth_restore()
-    log(string.format("cloth: her meshes' collision given back (%d)", n))
+    if not screen.clothColl then log(string.format("cloth: her meshes' collision given back (%d)", n)) end
     screen.cloth = nil
     -- (not after the one an auto F8 itself set going: its cleanup may re-make her bodies)
     if os.clock() - (screen.autoF8Ran or -100) > screen.AUTO_F8_S + 10 then screen.autoF8 = os.clock() + screen.AUTO_F8_S end
@@ -222,22 +251,31 @@ function screen.cloth_tick(pawn)
   -- ECollisionEnabled: QueryOnly 1 (photo mode's), QueryAndPhysics 3
   local off = 0
   if c.i == 2 then
-    screen.clothColl = {}
-    local body = try(function() return pawn.Mesh end)
+    local cand, body = {}, try(function() return pawn.Mesh end)
     for _, m in ipairs(meshes) do
       local was = try(function() return m:GetCollisionEnabled() end)
       local k = was and was ~= 0 and was ~= 1 and not (piece and m:GetAddress() == piece:GetAddress()) and goreCtx.keep(m)
-      -- (her hair's simulated bodies, read before: query only stops them)
-      local sim = k and valid(body) and m:GetAddress() == body:GetAddress() and screen.sim_bodies(m) or {}
-      if k and try(function() m:SetCollisionEnabled(1); return true end) then
+      if k then
+        -- (her hair's simulated bodies, read before: query only stops them)
+        local sim = valid(body) and m:GetAddress() == body:GetAddress() and screen.sim_bodies(m) or {}
         k.was = was
         if #sim > 0 then k.sim = sim end
-        screen.clothColl[#screen.clothColl + 1] = k
-        off = off + 1
+        cand[#cand + 1] = k
       end
     end
-    -- their indexes read now, while they surely live
-    if #screen.clothColl > 0 then goreCtx.alive_ask(screen.clothColl) end
+    -- Index every guard while the meshes are guaranteed alive, before mutating collision.
+    if #cand > 0 and goreCtx.alive_ask(cand) then
+      screen.clothColl = {}
+      for _, k in ipairs(cand) do
+        if k.alive and valid(k.obj) and try(function() k.obj:SetCollisionEnabled(1); return true end) then
+          screen.clothColl[#screen.clothColl + 1] = k
+          off = off + 1
+        end
+      end
+      if #screen.clothColl == 0 then screen.clothColl = nil end
+    elseif #cand > 0 then
+      log("cloth: skipped query-only toggle (lifetime bridge unavailable)")
+    end
   end
   local ok, err = pcall(function() pawn:ForceAllClothNextUpdateTeleportAndReset() end)
   local info = {}

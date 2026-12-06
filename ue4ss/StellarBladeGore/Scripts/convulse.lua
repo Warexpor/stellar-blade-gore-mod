@@ -942,7 +942,7 @@ local function next_event(x, anim)
     return nil, 0
   end
   if st.smashed then
-    -- Short bursts on connected lower legs, without chest, face or voice movement.
+    -- Short bursts on connected lower legs and intact torso/spine, without face or voice movement.
     local r, choices = rag(), {}
     for _, sd in ipairs({ "L", "R" }) do
       local b = "Bip001-" .. sd .. "-"
@@ -950,25 +950,38 @@ local function next_event(x, anim)
         choices[#choices + 1] = b
       end
     end
-    local n = 0
-    if #choices > 0 and ctx.tune.deathMoves ~= false then
-      local prefix = choices[math.random(#choices)]
+    local torsoOk = not anim and not (r and r.severed(st.mesh, "Bip001-Spine1"))
+    local n, torsoN = 0, 0
+    if (#choices > 0 or torsoOk) and ctx.tune.deathMoves ~= false then
       local strength = math.max(0, math.min(cfg().strength or 1, 1.5))
       local amp = 105 * strength * math.max(0, 1 - x / 4)
       local now = os.clock()
-      local calf, foot = prefix .. "Calf", prefix .. "Foot"
       if amp > 0 then
-        for i = 0, (x < 1.5 and 2 or 1) do
-          local at = now + i * 0.19
-          if pulse(st.mesh, nil, calf, "plantar", amp * (1 - 0.18 * i), 0.15, at, anim, nil, nil, xaxis(st.mesh, calf)) then n = n + 1 end
-          if pulse(st.mesh, nil, foot, "plantar", amp * 0.55, 0.12, at + 0.04, anim, nil, nil, xaxis(st.mesh, foot)) then n = n + 1 end
+        if #choices > 0 then
+          local prefix = choices[math.random(#choices)]
+          local calf, foot = prefix .. "Calf", prefix .. "Foot"
+          for i = 0, (x < 1.5 and 2 or 1) do
+            local at = now + i * 0.19
+            if pulse(st.mesh, nil, calf, "plantar", amp * (1 - 0.18 * i), 0.15, at, anim, nil, nil, xaxis(st.mesh, calf)) then n = n + 1 end
+            if pulse(st.mesh, nil, foot, "plantar", amp * 0.55, 0.12, at + 0.04, anim, nil, nil, xaxis(st.mesh, foot)) then n = n + 1 end
+          end
+        end
+        if torsoOk then
+          local f = frame(st.mesh)
+          local reps = x < 1.5 and 2 or 1
+          for i = 0, reps - 1 do
+            local at = now + i * 0.22 + 0.03
+            local k = 1 - 0.22 * i
+            if pulse(st.mesh, f, "Bip001-Spine1", "back", amp * 0.45 * k, 0.18, at, false) then torsoN = torsoN + 1; n = n + 1 end
+            if pulse(st.mesh, f, "Bip001-Spine2", "back", amp * 0.55 * k, 0.18, at + 0.02, false) then torsoN = torsoN + 1; n = n + 1 end
+          end
         end
         if n > 0 and r then r.twitch(0.6) end
       end
     end
     st.events = st.events + n
     st.next = x + rnd(0.75, 1.15)
-    return n > 0 and "silent leg spasms" or nil, n
+    return n > 0 and (torsoN > 0 and "silent torso and leg spasms" or "silent leg spasms") or nil, n
   end
   -- (with animBody off an animated death's end pose holds: her face only, but for a waist cut's upper body, flying
   -- in the ragdoll while her legs play the fall: its arms and head still move, playtest)

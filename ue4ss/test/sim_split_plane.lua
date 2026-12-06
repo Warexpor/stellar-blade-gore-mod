@@ -30,7 +30,4 @@ check(n and close(dot(n,axis),0) and close(math.deg(math.acos(dot(n,r))),15), 'o
 local saved=bones['Bip001-Head']; bones['Bip001-Head']=nil
 check(split(q)==nil and M.hit_side({},v(5,0,0),'Bip001-Spine1')=='right', 'missing head blocks a split while side selection uses neck')
 bones['Bip001-Head']=saved
-local right,rn,rd=M.diag_plane({},'R',false)
-local left,ln,ld=M.diag_plane({},'L',false)
-check(right and left and rn and ln and close(rd,ld) and close(right.X,-left.X) and close(rn.X,-ln.X), 'diagonal planes mirror across the body')
 print(fails==0 and 'PASS' or 'FAIL')

@@ -35,7 +35,7 @@
 -- Log: ue4ss/Mods/StellarBladeGore/stellarbladegore.log (also mirrored into UE4SS.log).
 
 local MOD = "StellarBladeGore"
-local VERSION = "0.7.12"
+local VERSION = "0.8.0"
 local LOG_PATH = "ue4ss/Mods/StellarBladeGore/stellarbladegore.log"
 local POLL_MS = 33
 local TRACE_EVERY = 3       -- log motion every 3rd poll (~10 Hz)
@@ -582,17 +582,14 @@ end
 local PELVIS = FName("Bip001-Pelvis")
 local camera = dofile("ue4ss/Mods/StellarBladeGore/Scripts/death_camera.lua")(screen, goreCtx, valid, try,
   log, lg, name, v3, dist, PELVIS, function() return tune end)
--- Esc on a death (tune.deathSkip): the game runs tune.deathSkipSpeed times as fast till its death screen
--- (WB_MainHUD_Dead) shows, instead of the wait. The mod's own clock for getting her up (recoverAfter) counts the
--- game's time meanwhile (ahead: game seconds over real ones), so she still gets up under the screen
-local skip, ahead, aheadTick = nil, 0, 0 -- skip: { t0, k, pawn }; aheadTick: this poll's game-time delta
+local ahead, aheadTick = 0, 0 -- game-time delta accumulated while slow motion dilates time
 local function time_speed(pawn, k)
   local gs = goreCtx.statics()
   return valid(gs) and valid(pawn) and try(function() gs:SetGlobalTimeDilation(pawn, k); return true end) == true
 end
 -- Slow-motion death effect (tune.deathSlowmo): the game runs slower for a few
 -- seconds when she dies so the damage reads, then time goes back to normal well
--- before the death screen. Esc's fast forward wins over it either way.
+-- before the death screen.
 local slowmo = dofile("ue4ss/Mods/StellarBladeGore/Scripts/death_slowmo.lua")(
   function() return tune end, os.clock, log)
 -- Manual slow motion (tune.manualSlowmo, the Slow Motion key): the same speed on demand, till the key again
@@ -625,36 +622,9 @@ end
 -- loads at the death. One scan a death is left, from 5 s in, for one made before the mod loaded
 local dead_hud, death_screen = dofile("ue4ss/Mods/StellarBladeGore/Scripts/death_widgets.lua")(
   screen, goreCtx, valid, try, log, function() return active end)
-local function skip_stop(why)
-  local sk = skip
-  skip = nil
-  if not sk then return end
-  restore_speed(valid(sk.pawn) and sk.pawn or nil)
-  blur_sync()
-  log(string.format("death: fast forward off after %.1f s (%s)", os.clock() - sk.t0, why))
-end
-local function skip_start(pawn)
-  -- a real death only: the test ragdolls (F7, saved.collision) have no death screen
-  if tune.deathSkip == false or skip or not active or saved.collision or not valid(pawn) then return end
-  if death_screen() then log("death: Esc, the death screen is up already"); return end
-  slow_stop("Esc fast forward")
-  local k = tune.deathSkipSpeed or 6
-  if not time_speed(pawn, k) then log("death: Esc, the game's speed can't be set"); return end
-  skip = { t0 = os.clock(), k = k, pawn = pawn }
-  log(string.format("death: Esc, fast forward x%.0f to the death screen", k))
-end
--- every tick of the ragdoll: the game's time it ran ahead, and the fast forward off once the screen shows (or the
--- game's time is past getting her up, with no screen seen: a test death)
-local function skip_tick()
-  if not skip then return end
-  ahead = ahead + (skip.k - 1) * POLL_MS / 1000
-  aheadTick = aheadTick + (skip.k - 1) * POLL_MS / 1000
-  if death_screen() then skip_stop("the death screen is up")
-  elseif polls * POLL_MS / 1000 + ahead >= (tune.recoverAfter or 10) then skip_stop("no death screen seen") end
-end
 local function slow_start(pawn)
   -- real deaths only: the test ragdolls have no death to highlight
-  if slowmo.running() or skip or not active or saved.manual or not valid(pawn) then return end
+  if slowmo.running() or not active or saved.manual or not valid(pawn) then return end
   local k = slowmo.start()
   if not k then return end
   if not time_speed(pawn, k) then slowmo.stop("the game's speed can't be set"); return end
@@ -702,39 +672,6 @@ dofile("ue4ss/Mods/StellarBladeGore/Scripts/death_screen.lua")(screen, goreCtx, 
 -- HUD state remains on screen so world cleanup can discard stale widget references.
 dofile("ue4ss/Mods/StellarBladeGore/Scripts/death_hud.lua")(screen, goreCtx, dead_hud, valid, try, log,
   function() return active end, function() return saved.manual end, function() return tune end)
--- Short-lived CNS diagnostic: compare each breast bone with its parent before and during F7, including scale.
--- The screenshot alone cannot tell which bone in a multi-body chain is responsible for a deformed mesh.
-function screen.breast_probe(mesh, phase)
-  local full = try(function() return mesh.SkeletalMesh:GetFullName() end) or ""
-  if not full:lower():find("/game/cnsrepacked/", 1, true) then return end
-  for _, side in ipairs({ "L", "R" }) do
-    local out = {}
-    for _, b in ipairs({ "Dm-" .. side .. "-Breast-Point", "Dm-" .. side .. "-Breast",
-      "Ab-" .. side .. "-Breast-Link", "Ab-" .. side .. "-Breast",
-      "Ab-" .. side .. "-Hip", "Ab-" .. side .. "-Hip-Reg" }) do
-      local s = try(function()
-        if mesh:GetBoneIndex(FName(b)) < 0 then return nil end
-        local parent = mesh:GetParentBone(FName(b))
-        local t, p = mesh:GetSocketTransform(FName(b), 0), mesh:GetSocketTransform(parent, 0)
-        local a, q = t.Rotation, p.Rotation
-        local dx, dy, dz = t.Translation.X - p.Translation.X, t.Translation.Y - p.Translation.Y, t.Translation.Z - p.Translation.Z
-        local x = q.W*a.X - q.X*a.W - q.Y*a.Z + q.Z*a.Y
-        local y = q.W*a.Y + q.X*a.Z - q.Y*a.W - q.Z*a.X
-        local z = q.W*a.Z - q.X*a.Y + q.Y*a.X - q.Z*a.W
-        local w = q.W*a.W + q.X*a.X + q.Y*a.Y + q.Z*a.Z
-        local scale = t.Scale3D
-        local sim = try(function() return mesh:IsSimulatingPhysics(FName(b)) end)
-        local vel = try(function() local v = mesh:GetPhysicsAngularVelocityInDegrees(FName(b))
-          return string.format("%.1f", math.sqrt(v.X*v.X+v.Y*v.Y+v.Z*v.Z)) end) or "?"
-        return string.format("%s parent=%s d=%.2f q=(%.3f,%.3f,%.3f,%.3f) scale=(%.3f,%.3f,%.3f) sim=%s spin=%s",
-          b, parent:ToString(), math.sqrt(dx*dx+dy*dy+dz*dz), x, y, z, w, scale.X, scale.Y, scale.Z, tostring(sim), vel)
-      end)
-      if s then out[#out + 1] = s end
-    end
-    if #out > 0 then log("breast probe " .. phase .. " " .. side .. ": " .. table.concat(out, "; ")) end
-  end
-end
-
 -- Wedding Dress 3504's simulated breast links and their parent can rotate far beyond their authored limits. Keep those bodies simulated
 -- for their joints, but use their animated bone transforms for skinning. The rest of the ragdoll stays physics-driven.
 -- This is scoped to the one diagnosed asset; its visual result still needs an in-game check.
@@ -1076,34 +1013,6 @@ local function watch(pawn, mesh)
     tostring(try(function() return pawn.CharacterMovement.MovementMode end))))
 end
 
--- the camera rides her capsule, which stays where she died while her ragdoll slides and tumbles away: the capsule
--- drifts after her pelvis instead, loosely (nothing within cameraSlack cm, then cameraRate of the rest a tick), held
--- cameraLift cm over it. It ignores her bodies meanwhile, or moving it would shove them
-local followed = nil -- { cap, resp }: the capsule's PhysicsBody response before the death
-local function camera_follow(pawn, mesh)
-  if tune.cameraFollow == false then return end
-  local cap = try(function() return pawn.CapsuleComponent end)
-  local p = try(function() local v = mesh:GetSocketLocation(FName("Bip001-Pelvis")); return { X = v.X, Y = v.Y, Z = v.Z } end)
-  local c = try(function() local v = pawn:K2_GetActorLocation(); return { X = v.X, Y = v.Y, Z = v.Z } end)
-  if not (valid(cap) and p and c) then return end
-  if not followed then
-    followed = { cap = cap, resp = try(function() return cap:GetCollisionResponseToChannel(CH.PhysicsBody) end) }
-    try(function() cap:SetCollisionResponseToChannel(CH.PhysicsBody, IGNORE) end)
-  end
-  local t = { X = p.X, Y = p.Y, Z = p.Z + (tune.cameraLift or 95) }
-  local d = { X = t.X - c.X, Y = t.Y - c.Y, Z = t.Z - c.Z }
-  local l = math.sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z)
-  local slack = tune.cameraSlack or 40
-  if l <= slack then return end
-  local k = (1 - slack / l) * (tune.cameraRate or 0.06)
-  try(function() pawn:K2_SetActorLocation({ X = c.X + d.X * k, Y = c.Y + d.Y * k, Z = c.Z + d.Z * k }, false, {}, true) end)
-end
-local function camera_unfollow()
-  local f = followed
-  followed = nil
-  if f and valid(f.cap) and f.resp then try(function() f.cap:SetCollisionResponseToChannel(CH.PhysicsBody, f.resp) end) end
-end
-
 local function on_end(pawn, mesh)
   log("ragdoll state at end: " .. ragdoll_state(pawn))
   log(string.format("mesh flags at ragdoll end: pendingKill=%s beginDestroyed=%s",
@@ -1114,13 +1023,11 @@ local function on_end(pawn, mesh)
   if not saved.manual then goreCtx.quietUntil = os.clock() + 15 end
   after, lastRecover, respawned, screen.stuck.at = 0, -100, false, nil
   rel.pin.n, rel.pin.at, rel.pin.told = 0, -100, false
-  camera_unfollow()
   rel.unstick(pawn)
   capsule_report()
   screen.allow_photo(false, "she got up")
   screen.photoOn, screen.photoColl = false, nil
   camera.release(pawn)
-  skip_stop("she got up")
   slow_stop("she got up")
   dface.stop()
   if goreCtx.convulse then try(function() goreCtx.convulse.stop() end) end
@@ -1232,7 +1139,6 @@ local function sandbox_ragdoll()
   local mesh = pawn and try(function() return pawn.Mesh end)
   if not valid(mesh) then log("F7: no Eve"); return end
   if active then log("F7: already ragdolled"); return end
-  screen.breast_probe(mesh, "before F7")
   local c = ragdoll_collision(mesh)
   on_start(pawn, mesh)
   saved.collision = c
@@ -1267,14 +1173,14 @@ local function sandbox_recover(why)
   if active and saved.manual and animDeath then on_end(pawn, mesh) end
 end
 
--- what a killing blow does, by tune.gore.death's odds: "limb", "head", "torso", "split" or "diagonal" (split only when
--- allowed, diagonal with diag: a split's kinds need her ragdoll, F9 cuts her standing). near (gore.near_odds): each kind's weight times its factor, where the blow
--- landed; odds with nothing left near the hit (the only one above 0 far from it) are rolled as they are
-local KINDS = { "limb", "head", "torso", "split", "diagonal" }
-local function pick_kind(split, near, diag)
-  local odds = (tune.gore or {}).death or { limb = 42, head = 25, torso = 15, split = 18, diagonal = 0 }
+-- what a killing blow does, by tune.gore.death's odds: "limb", "head", "torso" or "split" (split only when
+-- allowed: splits need her ragdoll, F9 cuts her standing). near (gore.near_odds): each kind's weight times its factor,
+-- where the blow landed; odds with nothing left near the hit (the only one above 0 far from it) are rolled as they are
+local KINDS = { "limb", "head", "torso", "split" }
+local function pick_kind(split, near)
+  local odds = (tune.gore or {}).death or { limb = 42, head = 25, torso = 15, split = 18 }
   local function raw(k)
-    if (k == "split" and not split) or (k == "diagonal" and not diag) then return 0 end
+    if k == "split" and not split then return 0 end
     return math.max(tonumber(odds[k]) or 0, 0)
   end
   local function sum(f)
@@ -1361,9 +1267,8 @@ end
 local meshHit, meshKey = nil, nil
 -- when the last of them landed (enemies.lua: her hand thrown about by a blow is no swing of hers)
 goreCtx.hit_at = function() return meshHit and meshHit.t end
--- a living hit's mark (tune.gore.hitMarks, gore.hit_mark): q, the hits waiting to be marked; pct, her HP bar's last
--- reading (read every 0.25 s while she is alive), the "before" of the next hit
-local hm = { q = {}, pct = nil, nextBar = 0 }
+-- shared hit/recovery state table (holds low-HP arm, lethal watch, grab, guard, and test state)
+local hm = {}
 local function vof(v) return v and { X = v.X, Y = v.Y, Z = v.Z } or nil end
 local function poll_mesh_hit(mesh)
   local f = try(function() return vof(mesh.PhysicalHitForceVector) end)
@@ -1380,12 +1285,6 @@ local function poll_mesh_hit(mesh)
   local loc = (at and dist(at, pel) < 150 and at) or (sp and dist(sp, pel) < 150 and sp) or nil
   local dir = (f and len(f) > 1e-3 and f) or (sd and len(sd) > 1e-3 and sd) or nil
   meshHit = { t = os.clock(), loc = loc, push = dir, bone = bone, src = "mesh" }
-  -- marked a moment later, if she still lives (a killing blow's hit is the death cut's)
-  local mk = (tune.gore or {}).hitMarks or {}
-  if loc and not active and mk.enabled ~= false then
-    hm.q[#hm.q + 1] = { due = os.clock() + (mk.delay or 0.25), loc = loc, push = dir, pre = hm.pct }
-    if #hm.q > 4 then table.remove(hm.q, 1) end
-  end
   log(string.format("mesh hit: force %s at %s bone %s power %s, shake at %s dir %s -> on her %s", v3(f), v3(at),
     tostring(bone), tostring(try(function() return mesh.PhysicalHitForcePower end)), v3(sp), v3(sd), tostring(loc ~= nil)))
 end
@@ -2060,7 +1959,6 @@ function hm.death_roll(seen, near)
   local g = tune.gore or {}
   local odds, total = g.death or {}, 0
   local function weight(k)
-    if k == "diagonal" and ((g.diagonal or {}).enabled == false or g.deathSplit == false or g.noSplits == true) then return 0 end
     return math.max(tonumber(odds[k]) or 0, 0)
   end
   for _, k in ipairs(KINDS) do total = total + weight(k) end
@@ -2307,8 +2205,7 @@ function hm.lethal_watch(pawn, mesh)
   -- surviving the finisher. Head, body and split cuts still wait (the finisher poses her neck and waist).
   -- A real blade still cuts along itself below; this is for the rolled odds (or no blade seen at all).
   if hm.lethal.grab and not (h and not h.made and (h.n or (h.dir and h.fwd))) then
-    local kind = pick_kind(false, hm.lethal.near,
-      (g.diagonal or {}).enabled ~= false and g.deathSplit ~= false and g.noSplits ~= true)
+    local kind = pick_kind(false, hm.lethal.near)
     hm.lethal.kind = kind
     if kind == "limb" and not (h and sw.blunt_of(h)) then
       local ok, cut = pcall(gore.slice, pawn, mesh, at, "death", "limb")
@@ -2455,61 +2352,6 @@ function hm.low_test(side)
   hm.low_cut(pawn, mesh, side, nil, key)
 end
 
--- while she is alive: her HP bar for the marks' healing, and the hit waiting for its mark once its delay is up. The
--- slash runs along the attacker's fastest bone's motion (a weapon) if it moved in the last 0.3 s, else the hit's push
-local function hit_marks(pawn, mesh)
-  local g = tune.gore or {}
-  local marks = g.hitMarks or {}
-  if not gore then return end
-  if g.enabled == false or marks.enabled == false then
-    hm.q, hm.pct = {}, nil
-    if gore.marks() > 0 then gore.clear_marks() end
-    return
-  end
-  local now = os.clock()
-  if now >= hm.nextBar and goreCtx.glass then
-    hm.nextBar = now + 0.25
-    -- Look for the HUD only while a mark is waiting to heal. The other HP watches supply the cached bar while alive.
-    local pct = goreCtx.glass.bar_pct(gore.marks() == 0)
-    local before = hm.pct
-    if before and pct and pct > 0.0005 and pct < before - 0.005 and #hm.q == 0 and now >= (hm.nextScar or 0) then
-      hm.nextScar = now + 0.5
-      local contact = weapon_swing(mesh, marks.reach or 40)
-      if contact then
-        hm.q[1] = { due = now + 0.1, loc = contact.at, push = contact.dir, pre = before, swept = true }
-      else
-        log(string.format("hit mark skipped: HP %.3f -> %.3f, no nearby swing", before, pct))
-      end
-    end
-    if pct then hm.pct = pct end
-    if gore.marks() > 0 then gore.heal_marks(pct) end
-  end
-  local q = hm.q[1]
-  if not q or now < q.due then return end
-  table.remove(hm.q, 1)
-  -- held over a death or a load: its place is long gone
-  if now - q.due > 1 then return end
-  -- a hit that took nothing off her bar (a guard, a parry) leaves no mark (tune.gore.hitMarks.needDamage)
-  local pct = goreCtx.glass and goreCtx.glass.bar_pct(true)
-  if pct and pct <= 0.0005 then return end
-  if q.pre and pct and pct > q.pre - 0.001 and marks.needDamage ~= false then
-    log(string.format("hit mark skipped: her HP bar didn't drop (%.3f before, %.3f now)", q.pre, pct))
-    return
-  end
-  local dir
-  local hist = swing.hist
-  if not q.swept and swing.bones and #hist >= 2 and now - hist[#hist].t < 0.3 then
-    local a, b = hist[#hist - 1], hist[#hist]
-    local bv
-    for i = 1, #swing.bones do
-      local p, r = a.p[i], b.p[i]
-      if p and r and (not bv or dist(p, r) > bv) then bv, dir = dist(p, r), sub(r, p) end
-    end
-  end
-  if dir and len(dir) < 1 then dir = nil end
-  gore.hit_mark(pawn, mesh, q.loc, dir or q.push, q.pre)
-end
-
 -- what glass.lua reads off the swing tracker and her mesh
 goreCtx.swing, goreCtx.SWING_AT, goreCtx.seg_dist, goreCtx.dist, goreCtx.sub, goreCtx.unit = swing, SWING_AT, seg_dist, dist, sub, unit
 goreCtx.cross, goreCtx.len, goreCtx.ignored = cross, len, ignored
@@ -2592,18 +2434,6 @@ function hm.smash_key()
   if (tune.gore or {}).enabled == false then log("Test: Blunt Smash: gore is off"); return end
   if not active then sandbox_ragdoll() end
   gore.smash(pawn, mesh, nil, "test")
-end
-
--- Alt+Delete: ragdoll her and cut her diagonally (gore.diagonal), from over her right shoulder, then her left, ...
-hm.diagSide = "L"
-function hm.diagonal_key()
-  local pawn = find_eve()
-  local mesh = pawn and try(function() return pawn.Mesh end)
-  if not (gore and valid(mesh)) then log("Test: Diagonal: no Eve or no gore.lua"); return end
-  if not active then sandbox_ragdoll() end
-  hm.diagSide = hm.diagSide == "R" and "L" or "R"
-  log("Test: Diagonal: from over her " .. (hm.diagSide == "R" and "right" or "left") .. " shoulder")
-  gore.diagonal(pawn, mesh, nil, "test", hm.diagSide)
 end
 
 -- Delete: ragdoll her and cut along a made-up blade, as a killing blow would (gore.blow): a swing level, slanted or
@@ -2875,8 +2705,7 @@ local function gore_cut(pawn, mesh, h, hit)
     end
     local normal = split_normal(h)
     -- a death always takes something off
-    local kind = earlyKind
-      or pick_kind(false, near, (g.diagonal or {}).enabled ~= false and g.deathSplit ~= false and g.noSplits ~= true)
+    local kind = earlyKind or pick_kind(false, near)
     -- from above, the body is cut down through her, not across the waist (a stomp's level cut, playtest). Not on a
     -- made-up blow: it comes from the nearest enemy, mostly "from above", and turned most waist cuts into splits
     if normal and kind == "torso" and not earlyKind and g.noSplits ~= true and g.deathSplit ~= false and not (h and h.made) then
@@ -2887,8 +2716,6 @@ local function gore_cut(pawn, mesh, h, hit)
       h and string.format("%.2f s ago", os.clock() - h.t) or "none", hitCalls, hitsOnEve, tostring(normal ~= nil), kind))
     if kind == "split" then
       gore.split(pawn, mesh, hit or (h and h.loc), normal, "death")
-    elseif kind == "diagonal" then
-      gore.diagonal(pawn, mesh, hit or (h and h.loc), "death")
     else
       if gore.slice(pawn, mesh, hit, "death", kind) and kind == "limb" then gore.more_limbs(pawn, mesh, hit, "death") end
     end
@@ -2960,14 +2787,13 @@ key_on("hold", function()
   screen.hold(screen.key_name("hold"))
 end)
 -- Y (tune.manualSlowmo): the death slow motion's speed on demand, till the key again. A death's own slow
--- motion or fast forward owns the clock while it runs; the manual flag still flips underneath and takes over
--- after (or is already running under them, at the same speed)
+-- motion owns the clock while it runs; the manual flag still flips underneath and takes over after
 key_on("slowmo", function()
   local pawn = find_eve()
   if not valid(pawn) then log("slow motion: no Eve"); return end
   local k = manslow.toggle()
   if not k then log("slow motion: Manual Slow Motion is off"); return end
-  if slowmo.running() or skip then
+  if slowmo.running() then
     log(string.format("manual slow motion %s (the death's own slow motion runs first)",
       manslow.running() and "on" or "off"))
     return
@@ -2999,10 +2825,8 @@ key_on("cameraBone", function()
   log(string.format("%s: follow point %s", screen.key_name("cameraBone"),
     bone == "pelvis" and "pelvis" or "upper body"))
 end)
--- Esc on her death: fast forward to the death screen (tune.deathSkip; parked for now, untested)
--- (a key "skip": if active then skip_start(find_eve()) end)
 -- Ultra Violence (Nexus 3942) has F9 (its menu), F10 and F11 too: its cut/split conflicts default to Alt.
--- Blunt Smash stays on the explicitly chosen F10; Hit Mark is always Alt+F10.
+-- Blunt Smash stays on the explicitly chosen F10.
 do
 local uv_on = (function()
   local f = io.open("ue4ss/Mods/UltraViolenceBlood/scripts/main.lua", "r")
@@ -3019,28 +2843,7 @@ if goreCtx.keys then goreCtx.keys.uv = uv_on end
 if uv_on then log("Ultra Violence is on: Cut and Split default to Alt+F9 and Alt+F11; Blunt Smash is F10. Rebind conflicts in Keys.") end
 key_on("slice", sandbox_slice)
 key_on("smash", hm.smash_key)
--- Alt+F10: a living hit's mark on a part at random, on its side facing the camera (tune.gore.hitMarks)
-key_on("mark", function()
-  local pawn = find_eve()
-  local mesh = pawn and try(function() return pawn.Mesh end)
-  if not (gore and valid(mesh)) then log("Test: Hit Mark: no Eve or no gore.lua"); return end
-  local w = gore.MARK_AT[math.random(#gore.MARK_AT)]
-  local a = try(function() return vof(mesh:GetSocketLocation(FName(w.bone))) end)
-  local b = try(function() return vof(mesh:GetSocketLocation(FName(w.to))) end)
-  local cam = try(function()
-    local gs = goreCtx.statics()
-    return vof(gs:GetPlayerCameraManager(pawn, 0):GetCameraLocation())
-  end)
-  if not (a and b and cam) then log("Test: Hit Mark: no bone or camera"); return end
-  local mid = { X = (a.X + b.X) / 2, Y = (a.Y + b.Y) / 2, Z = (a.Z + b.Z) / 2 }
-  local to = unit(sub(cam, mid))
-  local at = to and { X = mid.X + to.X * w.r * 2, Y = mid.Y + to.Y * w.r * 2, Z = mid.Z + to.Z * w.r * 2 } or mid
-  local dir = { X = math.random() - 0.5, Y = math.random() - 0.5, Z = math.random() - 0.5 }
-  log("Test: Hit Mark: hit mark on " .. w.bone)
-  gore.hit_mark(pawn, mesh, at, dir, hm.pct)
-end)
 key_on("split", sandbox_split)
-key_on("diagonal", hm.diagonal_key)
 end
 key_on("death", sandbox_death)
 key_on("animDeath", hm.at.key)
@@ -3479,8 +3282,6 @@ function hm.alive_watch(pawn, mesh)
   tp.mark("bone watch")
   if goreCtx.glass then goreCtx.glass.tick(pawn, mesh) end
   tp.mark("glass")
-  hit_marks(pawn, mesh)
-  tp.mark("hit marks")
   hm.lethal_watch(pawn, mesh)
   tp.mark("lethal")
   hm.grab_pound(pawn, mesh)
@@ -3512,7 +3313,7 @@ local function tick()
   tp.t = os.clock()
   aheadTick = 0
   -- manual slow motion runs the game's clock behind the real one everywhere, not just in a death
-  if manslow.running() and not slowmo.running() and not skip then
+  if manslow.running() and not slowmo.running() then
     local k = manslow.speed()
     if k then aheadTick = aheadTick + (k - 1) * POLL_MS / 1000 end
   end
@@ -3584,7 +3385,6 @@ local function tick()
       f7_after = nil
     end
   end
-  if active and sim then camera_follow(pawn, mesh) end
   -- a death taken over (hm.take) with the player moving her: she lived, so the ragdoll ends and she gets up, not left
   -- walking about with her body on the floor (playtest). Her movement mode alone is no sign: the game's falling death
   -- leaves it on, walking (playtest); her acceleration is the player's input, none in a death
@@ -3704,7 +3504,6 @@ local function tick()
     end
     after = -1
     saved = {}
-    hm.q, hm.pct, hm.nextScar = {}, nil, nil
     on_start(pawn, mesh)
     -- a real death never inherits a pending test shove: the death-number check above is the guard, this is the belt
     f7_push, f7_after = nil, nil
@@ -3862,7 +3661,7 @@ local function tick()
     if l and r then rel.loc, rel.rot = copy3(l, XYZ), copy3(r, PYR) end
   end
 
-  if active then skip_tick(); slow_tick(pawn) end
+  if active then slow_tick(pawn) end
   -- her HP bar back up for 0.5 s while the death still runs: the game brought her back past every sign the mod
   -- watches (a load, a respawn with no ReInitActor). Left alone she got up still cut, her movement off (walking in
   -- circles, Nexus report): got up here as for a respawn
@@ -3912,9 +3711,6 @@ local function tick()
     if rag then rag.tick(POLL_MS / 1000 + aheadTick, tp.mark) end
     screen.wedding_blend(mesh)
     if polls == 45 then log("ragdoll state at 1.5 s: " .. ragdoll_state(pawn)) end
-    if saved.manual and (polls == 6 or polls == 30 or polls == 90) then
-      screen.breast_probe(mesh, polls == 6 and "0.2 s" or polls == 30 and "1 s" or "3 s")
-    end
     local df = (tune.gore or {}).deathFace or {}
     if df.enabled ~= false and polls == math.max(1, math.floor((df.at or 0.3) * 1000 / POLL_MS)) then
       try(function() dface.start(pawn, mesh, "death") end)
@@ -3952,7 +3748,7 @@ local function forget_world(pawn)
   rel.loc, rel.rot = nil, nil
   meshHit, meshKey, sw.rockLast, sw.projectileLast, hm.deadMsg = nil, nil, nil, nil, nil
   sw.projectileVolley = nil
-  hm.q, hm.pct, hm.gkeys, hm.guardT, hm.guardWhy = {}, nil, nil, nil, nil
+  hm.gkeys, hm.guardT, hm.guardWhy = nil, nil, nil
   sw.drop(); clear_swing_bones()
   chars, charsSeeded = {}, false
   -- (the laser traps kept: the watch may have handed the new level's out before this; gone ones are dropped as read)
@@ -3961,11 +3757,10 @@ local function forget_world(pawn)
   -- (glass.hud_made), and looked for 5 s on if it wasn't. The lethal watch waited up to 30 s before looking, a death
   -- in that time not seen at its hit, its cut late, playtest)
   hm.barTry, hm.barLost = os.clock() + 5, os.clock()
-  followed = nil
   -- (the still camera went with the old level; the new controller looks through its own pawn)
   camera.forget(); hold = nil
   screen.allow_photo(false, "level reloaded")
-  screen.photoOn, screen.frozenMesh, screen.frozenHair, screen.watchFreeze, screen.photoW = false, nil, nil, false, nil
+  screen.photoOn, screen.photoColl, screen.frozenMesh, screen.frozenHair, screen.watchFreeze, screen.photoW = false, nil, nil, nil, false, nil
   screen.clock, screen.stopped, screen.uvClean = nil, nil, nil
   -- Queued watch phases belong to the old pawn's last poll. The dev watch and F7 push also belong to that pawn.
   screen.aliveDue, screen.enemiesDue, screen.watch, f7_push = nil, nil, nil, nil
@@ -3983,7 +3778,7 @@ local function forget_world(pawn)
   slow_stop("the level reloaded")
   manslow.reset()
   ppblur.forget()
-  skip, ahead, aheadTick = nil, 0, 0
+  ahead, aheadTick = 0, 0
   -- the old face may be gone: dropped without touching it
   dface.on, dface.known, faceCheck = nil, {}, nil
   -- (a regrow's copy went with the old level. Its matrices are written into her mesh asset, which the new Eve wears:

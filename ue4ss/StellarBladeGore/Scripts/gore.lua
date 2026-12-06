@@ -67,23 +67,6 @@ local POOL = {
   head = { "Bip001-Head" },
   torso = { "Bip001-Spine1" },
 }
--- where a living hit's mark can land (M.hit_mark): a bone segment (bone to next joint) and r, about half the part's
--- thickness in cm
-local MARK_AT = {
-  { bone = "Bip001-Neck", to = "Bip001-Head", r = 4.5 },
-  { bone = "Bip001-L-Forearm", to = "Bip001-L-Hand", r = 2.8 },
-  { bone = "Bip001-R-Forearm", to = "Bip001-R-Hand", r = 2.8 },
-  { bone = "Bip001-Spine2", to = "Bip001-Neck", r = 6.5 },
-  { bone = "Bip001-Spine1", to = "Bip001-Spine2", r = 6.5 },
-  { bone = "Bip001-Spine", to = "Bip001-Spine1", r = 6 },
-  { bone = "Bip001-Pelvis", to = "Bip001-Spine", r = 6 },
-  { bone = "Bip001-L-Thigh", to = "Bip001-L-Calf", r = 5 },
-  { bone = "Bip001-R-Thigh", to = "Bip001-R-Calf", r = 5 },
-  { bone = "Bip001-L-Calf", to = "Bip001-L-Foot", r = 3.5 },
-  { bone = "Bip001-R-Calf", to = "Bip001-R-Foot", r = 3.5 },
-  { bone = "Bip001-L-UpperArm", to = "Bip001-L-Forearm", r = 3.5 },
-  { bone = "Bip001-R-UpperArm", to = "Bip001-R-Forearm", r = 3.5 },
-}
 local FX = {
   slice = "/Game/Art/FX/Char/Common/Hit/Flesh/NS_Hit_Flesh_Slice_Big.NS_Hit_Flesh_Slice_Big",
   -- red blood: the monster hit and its decal (NS_HitBlood_Monster_01_*, NS_HitBlood_SpawnDecal_L) are the Naytiba's
@@ -2667,7 +2650,7 @@ local function stage_open(q)
     -- of flying: a thrown light chain whipped about into stretched twigs (playtest). Limbs, head and torso fly on.
     if not q.bone:find("^Bip001%-") then throw = 0 end
     if throw > 0 then
-      local v = q.fly and norm(add(add(q.fly, scale(q.c.n, 0.35)), vec((math.random() - 0.5) * 0.3, (math.random() - 0.5) * 0.3, 0.45)))
+      local v = q.fly and norm(add(add(q.fly, scale(q.c.n, 0.55)), vec((math.random() - 0.5) * 0.45, (math.random() - 0.5) * 0.45, 0.45)))
         or norm(add(q.c.n, vec((math.random() - 0.5) * 0.6, (math.random() - 0.5) * 0.6, 0.4)))
       v = v or q.c.n
       if leg then v = norm(add(v, vec(0, 0, g.legLift or 0.35))) or v end
@@ -3831,7 +3814,6 @@ function M.only_split()
   for _, key in ipairs({"limb", "head", "torso"}) do
     if (tonumber(w[key]) or 0) > 0 then return false end
   end
-  if (g.diagonal or {}).enabled ~= false and (tonumber(w.diagonal) or 0) > 0 then return false end
   return true
 end
 local start -- below; a degenerate split falls back to a waist cut through it
@@ -4501,39 +4483,6 @@ function M.torso_legs(blade)
 end
 -- normal: the split plane's normal (made square to her spine, the plane goes through it), or nil for her left/right
 function M.split(pawn, mesh, hit, normal, why) return start(pawn, mesh, hit, why, "split", normal) end
--- a diagonal cut (M.diag_plane) from over one shoulder to the other hip, a split of its own. side: "R", "L", or nil:
--- the shoulder on the hit's side when it landed over her waist, else the other one (the hip's end on its side); with
--- no hit, either
-function M.diagonal(pawn, mesh, hit, why, side)
-  if not side then
-    local pel, sp = bone_loc(mesh, "Bip001-Pelvis"), bone_loc(mesh, "Bip001-Spine1")
-    local head = pel and bone_loc(mesh, "Bip001-Head")
-    local axis = head and norm(sub(head, pel))
-    local r = axis and M.her_right(mesh, axis)
-    if hit and r and sp then
-      local right = dot(sub(hit, sp), r) >= 0
-      if dot(sub(hit, sp), axis) < 0 then right = not right end
-      side = right and "R" or "L"
-    else
-      side = math.random() < 0.5 and "R" or "L"
-    end
-  end
-  return start(pawn, mesh, hit, why, "split", nil, { at = bone_loc(mesh, "Bip001-Spine1") or vec(0, 0, 0), n = vec(0, 0, 1), diag = side })
-end
-
-
--- Living-hit marks keep their public state on M for preload and world cleanup.
-dofile("ue4ss/Mods/StellarBladeGore/Scripts/gore_hit_marks.lua")(M, {
-  native = native, cfg = cfg, log = log, load_obj = load_obj,
-  vec = vec, sub = sub, add = add, scale = scale, len = len, norm = norm, dot = dot, cross = cross,
-  bone_loc = bone_loc, command = command, triple = triple, num = num, pick = pick, niagara = niagara, FX = FX, MARK_AT = MARK_AT,
-  guards = function() return try, valid, v3 end,
-  hold = function(actor)
-    local held = ctx.keep(actor)
-    return ctx.alive(held) and held or nil
-  end,
-  held = function(held) return ctx.held(held) end,
-})
 
 -- ---- the killing blow as a blade ----
 -- The game's hit (main.lua) gives the swing's direction and the attacker's forward: the blade moved in the plane
@@ -4984,7 +4933,6 @@ local function aside(l)
 end
 local function merge(l, more) for _, x in ipairs(more) do l[#l + 1] = x end end
 function M.cleanup(pawn, mesh)
-  M.clear_marks()
   -- (a piece lying on its copy back on her first: its bones stayed hidden on her, the regrown arm unseen)
   if M.pieceHid then M.hide_pieces(nil, nil, false) end
   for _, h in ipairs(headwearMoved) do
@@ -5027,8 +4975,7 @@ dofile("ue4ss/Mods/StellarBladeGore/Scripts/gore_regrow.lua")(M, cfg, load_obj,
 
 -- ---- enemies (enemies.lua) ----
 -- a cut on an enemy's corpse: along the blade when the blow gives one (gore.blow, never a split), else kind ("limb",
--- "head", "torso", or "mark": no cut, a hit mark where it landed); h: { loc, dir, fwd, n, how, push, bone }. Returns
--- what it started, or nil
+-- "head", or "torso"); h: { loc, dir, fwd, n, how, push, bone }. Returns what it started, or nil
 function M.enemy_cut(owner, pawn, mesh, h, kind, faced, mute, noCore)
   if faced then enemy.faced[owner] = true end
   return enemy.run(owner, function()
@@ -5037,11 +4984,10 @@ function M.enemy_cut(owner, pawn, mesh, h, kind, faced, mute, noCore)
     M.aim(h.push or h.dir)
     -- (M.blow knows an enemy is never split; h.noSplit, a body already cut, kept its body cuts along the blade off:
     -- a level swing through its waist rolled the odds)
-    if kind ~= "mark" and (h.n or (h.dir and h.fwd)) and h.loc then
+    if (h.n or (h.dir and h.fwd)) and h.loc then
       if M.blow(pawn, mesh, h, "enemy", mute, noCore) then return "blade" end
       if pending then return nil end
     end
-    if kind == "mark" then return M.hit_mark(pawn, mesh, h.loc, h.dir, nil) and "mark" or nil end
     return start(pawn, mesh, h.loc, "enemy", kind or "limb", nil, nil, nil, mute, noCore) and (kind or "limb") or nil
   end)
 end
@@ -5308,7 +5254,6 @@ function M.forget(pawn)
   M.bodyBlood.forget()
   stub_dims, M.bloodTintApplied = nil, nil
   decals, trackers, no_decals, M.drips = {}, {}, {}, {}
-  M.mk.list = {}
   -- the pool's cap and stub actors and the split copies were the old level's: asking them anything read freed memory
   M.pool.lid, M.pool.core, M.pool.plain = {}, {}, {}
   -- Guarded assets are rooted package objects, not actors from the old world.

@@ -133,11 +133,12 @@ local player = F.obj("SequencePlayer", "LevelSequencePlayer", { IsPlaying = func
 F.classes.LevelSequenceActor = { F.obj("Interaction_Camp_Chair_Actor", "LevelSequenceActor", { SequencePlayer = player }) }
 local r0 = mark()
 E.s.mode = 0
-F.run(10, pawn)
-check(F.find("regrow: a camp rest", r0) ~= nil, "a camp rest brings the arm back")
+F.run(7, pawn)
+check(F.find("regrow: a camp rest", r0) == nil, "the arm stays off while seated at camp")
 F.classes.LevelSequenceActor = nil
 E.s.mode = 1
 F.run(2, pawn)
+check(F.find("regrow: a camp rest", r0) ~= nil, "a camp rest brings the arm back once walking")
 end
 
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end

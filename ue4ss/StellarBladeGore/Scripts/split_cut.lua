@@ -29,15 +29,7 @@ end
 
 local function stage_split_cut(q)
   local at, n, from
-  if q.plane and q.plane.diag then
-    local deg, lift, hip
-    at, n, deg, lift, hip = M.diag_plane(q.mesh, q.plane.diag, true)
-    if at then
-      from = string.format("diagonal from over her %s shoulder, %.0f deg off her spine (%.1f cm over the shoulder, %.1f over the hip)",
-        q.plane.diag == "R" and "right" or "left", deg, lift, hip)
-      q.spine = spine_break(q.mesh, at, n)
-    end
-  elseif q.plane then
+  if q.plane then
     at, n, from = q.plane.at, q.plane.n, "blade"
     local f = q.plane.rel and body_frame(q.mesh)
     if f then
