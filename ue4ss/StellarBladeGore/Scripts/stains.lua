@@ -1,11 +1,11 @@
--- Experimental Blood and Dirt: the game's existing skin layer, driven through Eve's Blueprint values and
--- MPC_PCDirtyOffset. No material replacements, masks, render targets, outfit paint or extra wound effects.
+-- Experimental Bloodstains: the game's existing native skin blood layer, driven through Eve's Blueprint
+-- BloodValue and MPC_PCDirtyOffset (BloodOffset). No material replacements, render targets, or outfit paint.
 local M = {}
 local ctx, try, valid, log
 local MPC = "/Game/Art/FX/MPC/MPC_PCDirtyOffset.MPC_PCDirtyOffset"
 local KML = "/Script/Engine.Default__KismetMaterialLibrary"
 local BLOOD_TILE = "/Game/Art/FX/Tex/Pattern/Noise/bloodTile.bloodTile"
-local st = { pawn = 0, blood = 0, dirt = 0, goalB = 0, goalD = 0, others = {}, next = 0, skin = {} }
+local st = { pawn = 0, blood = 0, goalB = 0, others = {}, next = 0, skin = {} }
 function M.init(c)
   ctx, try, valid = c, c.try, c.valid
   log = function(s) c.log("stains: " .. s) end
@@ -112,27 +112,25 @@ local function write(pawn, now)
     kml, mpc = obj(KML), obj(MPC)
     if not (kml and mpc) then st.retry = now + 1 end
   end
-  local wrotePawn = try(function() pawn.BloodValue = st.blood; pawn.DirtValue = st.dirt; return true end)
+  local wrotePawn = try(function() pawn.BloodValue = st.blood; return true end)
   if kml and mpc then
     local blood = try(function() kml:SetScalarParameterValue(pawn, mpc, FName("BloodOffset"), st.blood); return true end)
-    local dirt = try(function() kml:SetScalarParameterValue(pawn, mpc, FName("DirtOffset"), st.dirt); return true end)
-    local ok = wrotePawn == true and blood == true and dirt == true
+    local ok = wrotePawn == true and blood == true
     if not ok then st.retry = now + 1 end
     return ok
   end
   return false
 end
 
-function M.add(blood, dirt, why)
+function M.add(blood, why)
   if not on() then return end
   local mx = number(cfg().max, 1, 0, 1)
   st.goalB = number(st.goalB + number(blood, 0, -1, 1), 0, 0, mx)
-  st.goalD = number(st.goalD + number(dirt, 0, -1, 1), 0, 0, mx)
-  if why then log(string.format("%s: target blood %.3f dirt %.3f", why, st.goalB, st.goalD)) end
+  if why then log(string.format("%s: target blood %.3f", why, st.goalB)) end
 end
 function M.clean_all(why)
-  local had = st.goalB > 0 or st.goalD > 0
-  st.goalB, st.goalD = 0, 0
+  local had = st.goalB > 0
+  st.goalB = 0
   if had then log("cleaning: " .. tostring(why or "?")) end
 end
 function M.splash(at, kind)
@@ -142,7 +140,7 @@ function M.splash(at, kind)
   local d = dist(at, st.her)
   if d >= range then return end
   local amount = number(kind == "cut" and c.cut or c.amount, kind == "cut" and 0.12 or 0.06, 0, 1)
-  M.add(amount * (1 - d / range) * number(cfg().scale, 1, 0, 3), 0,
+  M.add(amount * (1 - d / range) * number(cfg().scale, 1, 0, 3),
     ctx.tune.verboseLog and string.format("enemy %s %.0f cm away", kind, d) or nil)
 end
 local function health(now)
@@ -161,13 +159,13 @@ local function health(now)
     -- The HUD may animate one blow over several ticks: its base amount is added once.
     local base = now - (st.dropT or -100) > 0.4 and number(hc.base, 0.04, 0, 1) or 0
     st.dropT = now
-    M.add((base + number(hc.perHp, 0.9, 0, 3) * drop) * number(c.scale, 1, 0, 3), 0, "HP lost")
+    M.add((base + number(hc.perHp, 0.9, 0, 3) * drop) * number(c.scale, 1, 0, 3), "HP lost")
   elseif pct > old and (c.heal or {}).enabled ~= false then
-    -- Heal the same share of the stains as the share of missing HP recovered. A full heal clears the target;
-    -- the visible native offsets still fade toward it, rather than popping off on the heal's frame.
+    -- Heal the same share of the blood as the share of missing HP recovered. A full heal clears the target;
+    -- the visible native offset still fades toward it, rather than popping off on the heal's frame.
     local share = pct == 1 and 1 or math.min(1, (pct - old) / math.max(1 - old, 0.00001))
-    st.goalB, st.goalD = st.goalB * (1 - share), st.goalD * (1 - share)
-    if ctx.tune.verboseLog then log(string.format("healed: %.0f%% of remaining stains washed away", share * 100)) end
+    st.goalB = st.goalB * (1 - share)
+    if ctx.tune.verboseLog then log(string.format("healed: %.0f%% of remaining blood washed away", share * 100)) end
   end
 end
 local function vector_key(v)
@@ -211,25 +209,11 @@ local function near_hits(pawn)
   st.hitIndex, st.hitSeen = i, seen
 end
 local function moves(pawn, dead, now, dt)
-  local c, dc = cfg(), cfg().dirt or {}
+  local c = cfg()
   local cm = try(function() return pawn.CharacterMovement end)
   local mm = valid(cm) and try(function() return cm.MovementMode end)
-  local vz = valid(cm) and try(function() return cm.Velocity.Z end) or 0
   if not dead then
-    if mm == 3 then st.minVz = math.min(st.minVz or 0, vz)
-    else
-      if st.mm == 3 and (mm == 1 or mm == 2) and dc.enabled ~= false then
-        local need = number(dc.landSpeed, 900, 1, 10000)
-        local speed = -(st.minVz or 0)
-        if speed > need then M.add(0, number(dc.land, 0.15, 0, 1) * number((speed - need) / need + 0.5, 0.5, 0.5, 1.5), "hard landing") end
-      end
-      st.minVz = 0
-    end
-    local stance = try(function() return pawn:GetCurrentStanceName():ToString() end) or ""
-    local down = stance:find("Down", 1, true) or stance:find("Tumbl", 1, true)
-    if down and not st.down and dc.enabled ~= false then M.add(0, number(dc.knock, 0.12, 0, 1), "knocked down") end
-    st.down = down
-    if c.rest ~= false and mm == 0 and (st.goalB > 0 or st.goalD > 0) and ctx.rest_seq and try(function() return pawn:IsBattle() end) ~= true then
+    if c.rest ~= false and mm == 0 and st.goalB > 0 and ctx.rest_seq and try(function() return pawn:IsBattle() end) ~= true then
       if now >= (st.seatNext or 0) then
         st.seatNext = now + 5
         local rested, seq = ctx.rest_seq()
@@ -239,14 +223,9 @@ local function moves(pawn, dead, now, dt)
       end
     else st.seatNext = nil end
   end
-  st.mm = mm
   if mm == 4 and (c.wash or {}).enabled ~= false then
     local r = number((c.wash or {}).rate, 0.35, 0, 3) * dt
-    st.goalB, st.goalD = math.max(0, st.goalB - r), math.max(0, st.goalD - r)
-  end
-  if dead and mm ~= 4 and dc.enabled ~= false and now - (st.deadAt or now) > 1.5 then
-    local limit = number(dc.death, 0.6, 0, 1)
-    if st.goalD < limit then st.goalD = math.min(limit, st.goalD + number(dc.rate, 0.08, 0, 1) * dt) end
+    st.goalB = math.max(0, st.goalB - r)
   end
 end
 function M.tick(pawn, mesh, dead)
@@ -255,11 +234,11 @@ function M.tick(pawn, mesh, dead)
   local now = os.clock()
   if pa ~= st.pawn then
     -- Old world objects may already be freed: no IsValid/material restore on the previous pawn or libraries.
-    st.pawn, st.pct, st.blood, st.dirt, st.goalB, st.goalD = pa, nil, 0, 0, 0, 0
+    st.pawn, st.pct, st.blood, st.goalB = pa, nil, 0, 0
     st.others, st.kml, st.mpc, st.retry, st.next, st.last = {}, nil, nil, 0, 0, now
-    st.hitIndex, st.hitSeen, st.writtenB, st.writtenD = nil, nil, nil, nil
+    st.hitIndex, st.hitSeen, st.writtenB = nil, nil, nil
     st.skin, st.skinMesh, st.skinSm, st.skinNext = {}, nil, nil, 0
-    st.active, st.dead, st.deadAt, st.mm, st.minVz, st.down, st.dropT, st.seatNext = false, false, nil, nil, 0, nil, nil, nil
+    st.active, st.dead, st.dropT, st.seatNext = false, false, nil, nil
   end
   if now < st.next then return end
   st.next = now + 0.1
@@ -268,11 +247,11 @@ function M.tick(pawn, mesh, dead)
   if not on() then
     -- Off never owns the collection. Only a transition out of the enabled feature clears its own values.
     if st.active then
-      st.blood, st.dirt, st.goalB, st.goalD = 0, 0, 0, 0
+      st.blood, st.goalB = 0, 0
       skin_restore(pawn, mesh)
       if write(pawn, now) then
         st.active = false
-        st.writtenB, st.writtenD = nil, nil
+        st.writtenB = nil
       end
     end
     st.pct, st.others, st.hitIndex, st.hitSeen = nil, {}, nil, nil
@@ -281,11 +260,10 @@ function M.tick(pawn, mesh, dead)
   if not st.active then st.active = true; st.pct = nil end
   skin_sync(pawn, mesh, now)
   st.her = try(function() return point(pawn:K2_GetActorLocation()) end)
-  if dead and not st.dead then st.deadAt = now
-  elseif not dead and st.dead then
+  if not dead and st.dead then
     M.clean_all("next life")
-    st.pct, st.blood, st.dirt = nil, 0, 0
-    st.writtenB, st.writtenD = nil, nil
+    st.pct, st.blood = nil, 0
+    st.writtenB = nil
   end
   st.dead = dead == true
   local start = os.clock()
@@ -298,17 +276,15 @@ function M.tick(pawn, mesh, dead)
   local fade = number(cfg().fade, 0, 0, 120)
   if fade > 0 then
     local r = dt / (fade * 60)
-    st.goalB, st.goalD = math.max(0, st.goalB - r), math.max(0, st.goalD - r)
+    st.goalB = math.max(0, st.goalB - r)
   end
   local up = number(cfg().rise, 0.6, 0.01, 5) * dt
   local down = number(cfg().clearRate, 0.35, 0.01, 5) * dt
   st.blood = approach(st.blood, st.goalB, st.goalB > st.blood and up or down)
-  st.dirt = approach(st.dirt, st.goalD, st.goalD > st.dirt and up or down)
   local bpBlood = try(function() return pawn.BloodValue end)
-  local bpDirt = try(function() return pawn.DirtValue end)
-  if st.writtenB ~= st.blood or st.writtenD ~= st.dirt or bpBlood ~= st.blood or bpDirt ~= st.dirt then
-    if write(pawn, now) then st.writtenB, st.writtenD = st.blood, st.dirt
-    else st.writtenB, st.writtenD = nil, nil end
+  if st.writtenB ~= st.blood or bpBlood ~= st.blood then
+    if write(pawn, now) then st.writtenB = st.blood
+    else st.writtenB = nil end
   end
   local finish = os.clock()
   if (finish - start) * 1000 >= ((ctx.tune.gore or {}).slowMs or 15) then
@@ -317,14 +293,13 @@ function M.tick(pawn, mesh, dead)
       (movesTime-hitsTime)*1000, (finish-movesTime)*1000))
   end
 end
-function M.test_blood() M.add(0.25, 0, "menu: Add Blood") end
-function M.test_dirt() M.add(0, 0.25, "menu: Add Dirt") end
+function M.test_blood() M.add(0.25, "menu: Add Blood") end
 function M.clean() M.clean_all("menu: Clean Her") end
 function M.forget()
   -- Called with the other world caches, including when a new pawn reuses the old pawn's address.
-  st.pawn, st.blood, st.dirt, st.goalB, st.goalD = 0, 0, 0, 0, 0
+  st.pawn, st.blood, st.goalB = 0, 0, 0
   st.others, st.kml, st.mpc, st.next, st.active, st.pct = {}, nil, nil, 0, false, nil
-  st.hitIndex, st.hitSeen, st.writtenB, st.writtenD = nil, nil, nil, nil
+  st.hitIndex, st.hitSeen, st.writtenB = nil, nil, nil
   st.skin, st.skinMesh, st.skinSm, st.skinNext = {}, nil, nil, 0
 end
 M._st = st

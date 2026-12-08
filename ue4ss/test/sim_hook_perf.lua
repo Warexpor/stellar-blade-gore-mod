@@ -1,4 +1,4 @@
--- The death-screen class is expensive to look up; hold it safely while registering its six hooks.
+-- The death-screen class is expensive to look up; hold it safely while registering its seven hooks.
 local F, E = require("fake"), require("eve")
 local print = F.say
 local pawn = E.make(F)
@@ -18,6 +18,6 @@ local old = F.objects[path]
 old.__freed = true
 F.objects[path] = F.obj("WB_MainHUD_Dead_C_new", "Class")
 F.run(8, pawn)
-local pass = first == 1 and hooked() == 6 and lookup == 2 and #F.errors == 0
-print(string.format("%s  six hooks registered, class replaced safely; %d lookups, %d errors", pass and "ok" or "FAIL", lookup, #F.errors))
+local pass = first == 1 and hooked() == 7 and lookup == 2 and #F.errors == 0
+print(string.format("%s  seven hooks registered, class replaced safely; %d lookups, %d errors", pass and "ok" or "FAIL", lookup, #F.errors))
 print(pass and "PASS" or "FAIL")

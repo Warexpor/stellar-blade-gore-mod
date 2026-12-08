@@ -202,6 +202,8 @@ function M.prepare(k, force)
   end
   local ds = field(dt, rs, k.row, off.DespawnTimeAfterDeath)
   local want = tonumber(cfg().despawn) or 120
+  local ct = tonumber((ctx.tune.enemies or {}).corpseTime) or 0
+  if ct < 0 then want = math.max(want, 86400) elseif ct > 0 then want = math.max(want, ct) end
   if ds and u2f(ds) < want and field(dt, rs, k.row, off.DespawnTimeAfterDeath, f2u(want)) then
     was.DespawnTimeAfterDeath = ds
     out[#out + 1] = string.format("despawns after %.0f s (was %.1f)", want, u2f(ds))

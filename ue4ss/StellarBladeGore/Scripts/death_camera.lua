@@ -25,6 +25,10 @@ function screen.camera_learn(pawn)
   camUsual.next = now + 0.25
   local pcm = try(function() return pawn.Controller.PlayerCameraManager end)
   if not valid(pcm) then return end
+  -- Only learn Eve's normal gameplay view: photo mode or cutscenes park the camera far away and poisoned camUsual.d.
+  local vt = try(function() return pcm.ViewTarget.Target end)
+  if valid(vt) and valid(pawn) and try(function() return vt:GetAddress() end) ~= try(function() return pawn:GetAddress() end) then return end
+  if screen.photo then return end
   local f = try(function() return pcm:GetFOVAngle() end)
   local l = try(function() local v = pcm:GetCameraLocation(); return { X = v.X, Y = v.Y, Z = v.Z } end)
   local c = try(function() local v = pawn:K2_GetActorLocation(); return { X = v.X, Y = v.Y, Z = v.Z } end)
@@ -34,7 +38,10 @@ function screen.camera_learn(pawn)
     if not t.best or n > (t[t.best] or 0) then t.best = k end
   end
   if type(f) == "number" and f >= 20 and f <= 140 then count(camUsual.fov, math.floor(f + 0.5)) end
-  if l and c then count(camUsual.d, math.floor(dist(l, c) / 10 + 0.5) * 10) end
+  if l and c then
+    local dd = dist(l, c)
+    if dd >= 100 and dd <= 1600 then count(camUsual.d, math.floor(dd / 10 + 0.5) * 10) end
+  end
 end
 local function camera_hold(pawn)
   local tune = get_tune()
@@ -95,7 +102,7 @@ local function camera_hold(pawn)
     camHeld.cc, camHeld.fov0, camHeld.fov1 = cc, fov, uf
     zoom = string.format(", zoomed in: fov out to %d", uf)
   end
-  if ud and d < ud - 30 then
+  if ud and ud >= 100 and ud <= 1600 and d < ud - 30 then
     camHeld.d0, camHeld.d1 = d, ud
     zoom = zoom .. string.format(", %.0f cm out to %d", d, ud)
   end
@@ -118,7 +125,9 @@ local KEYS = { mx = K("MouseX"), my = K("MouseY"), sx = K("Gamepad_RightX"), sy 
 local function axis(pc, k) return try(function() return pc:GetInputAnalogKeyState(k) end) or 0 end
 local function down(pc, k) return try(function() return pc:IsInputKeyDown(k) end) and 1 or 0 end
 local function dead(v) return math.abs(v) < 0.15 and 0 or v end
--- where a Camera-channel trace from a to b first hits, or nil
+-- where a Camera-channel trace from a to b first hits, or nil (returns { loc, normal }).
+-- Ignores initial-penetration hits (bStartPenetrating / zero-distance) and backface hits (normal along travel):
+-- inside a water volume or below a thin floor/water plane, treating those as walls locked the camera in place.
 local function camera_trace(h, a, b)
   if not valid(ks) then ks = try(function() return StaticFindObject("/Script/Engine.Default__KismetSystemLibrary") end) end
   if not valid(ks) then return nil end
@@ -127,15 +136,50 @@ local function camera_trace(h, a, b)
     return ks:LineTraceSingle(h.cam, a, b, 1, false, { h.pawn, h.cam }, 0, hit, true,
       { R = 1, G = 0, B = 0, A = 1 }, { R = 0, G = 1, B = 0, A = 1 }, 0)
   end)
-  return blocked and try(function() local l = hit.Location; return { X = l.X, Y = l.Y, Z = l.Z } end) or nil
+  if not blocked then return nil end
+  if try(function() return hit.bStartPenetrating end) == true then return nil end
+  local l = try(function() local v = hit.Location; return { X = v.X, Y = v.Y, Z = v.Z } end)
+  if not l or dist(a, l) < 0.01 then return nil end
+  local n = try(function() local v = hit.ImpactNormal; return { X = v.X, Y = v.Y, Z = v.Z } end)
+  if n then
+    local nl = math.sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z)
+    if nl > 1e-4 then
+      n = { X = n.X / nl, Y = n.Y / nl, Z = n.Z / nl }
+      local dx, dy, dz = b.X - a.X, b.Y - a.Y, b.Z - a.Z
+      if dx * n.X + dy * n.Y + dz * n.Z > 0 then return nil end
+    else
+      n = nil
+    end
+  end
+  return { loc = l, normal = n }
 end
--- a point 10 cm short of where the way from a towards b (dir, len) is blocked, or b
+-- a point 10 cm short of where the way from a towards b (dir, len) is blocked, sliding along the surface when hit at
+-- an angle instead of freezing in place
 local function camera_short(h, a, dir, len)
-  local b = { X = a.X + dir.X * len, Y = a.Y + dir.Y * len, Z = a.Z + dir.Z * len }
-  local at = camera_trace(h, a, b)
-  if not at then return b end
-  local l = math.max(dist(a, at) - 10, 0)
-  return { X = a.X + dir.X * l, Y = a.Y + dir.Y * l, Z = a.Z + dir.Z * l }
+  local margin = 10
+  local b = { X = a.X + dir.X * (len + margin), Y = a.Y + dir.Y * (len + margin), Z = a.Z + dir.Z * (len + margin) }
+  local hit = camera_trace(h, a, b)
+  if not hit then
+    return { X = a.X + dir.X * len, Y = a.Y + dir.Y * len, Z = a.Z + dir.Z * len }
+  end
+  local l = math.min(math.max(dist(a, hit.loc) - margin, 0), len)
+  local p = { X = a.X + dir.X * l, Y = a.Y + dir.Y * l, Z = a.Z + dir.Z * l }
+  local rem = len - l
+  local n = hit.normal
+  if rem > 0.01 and n then
+    local dn = dir.X * n.X + dir.Y * n.Y + dir.Z * n.Z
+    local sx, sy, sz = dir.X - n.X * dn, dir.Y - n.Y * dn, dir.Z - n.Z * dn
+    local sl = math.sqrt(sx * sx + sy * sy + sz * sz)
+    if sl > 0.01 then
+      local sdir = { X = sx / sl, Y = sy / sl, Z = sz / sl }
+      local sstep = rem * sl
+      local sb = { X = p.X + sdir.X * (sstep + margin), Y = p.Y + sdir.Y * (sstep + margin), Z = p.Z + sdir.Z * (sstep + margin) }
+      local shit = camera_trace(h, p, sb)
+      local sl2 = shit and math.min(math.max(dist(p, shit.loc) - margin, 0), sstep) or sstep
+      p = { X = p.X + sdir.X * sl2, Y = p.Y + sdir.Y * sl2, Z = p.Z + sdir.Z * sl2 }
+    end
+  end
+  return p
 end
 screen.CAM_CLIP_CM = 80
 local function camera_orbit()
@@ -151,7 +195,7 @@ local function camera_orbit()
     local k = math.min((now - h.e0) / screen.camUsual.EASE_S, 1)
     local e = k * k * (3 - 2 * k)
     if h.fov1 and valid(h.cc) then try(function() h.cc:SetFieldOfView(h.fov0 + (h.fov1 - h.fov0) * e) end) end
-    if h.d1 then h.d, eased = h.d0 + (h.d1 - h.d0) * e, true; h.dz = h.d end
+    if h.d1 then h.d, eased = math.min(h.d0 + (h.d1 - h.d0) * e, 1600), true; h.dz = h.d end
     if k >= 1 then h.e0 = nil end
   end
   -- photo mode (a held death) looks through its own pawn and takes the mouse and WASD; once it closes the view goes
@@ -241,7 +285,8 @@ local function camera_orbit()
       if not h.free then
         h.free = true
         local w = h.wd or h.d
-        h.pivot = { X = h.pivot.X - f.X * w, Y = h.pivot.Y - f.Y * w, Z = h.pivot.Z - f.Z * w }
+        h.pivot = h.lastLoc and { X = h.lastLoc.X, Y = h.lastLoc.Y, Z = h.lastLoc.Z }
+          or { X = h.pivot.X - f.X * w, Y = h.pivot.Y - f.Y * w, Z = h.pivot.Z - f.Z * w }
         h.d, h.dz, h.wd, h.walled, h.d1 = 0, 0, 0, false, nil
         log(string.format("camera: flying free %.1f s into the death (it lets go of her body and turns where it stands)", now - h.t0))
       end
@@ -296,18 +341,32 @@ local function camera_orbit()
   -- a wall between: in at once, 10 cm short of it, so it never shows through; out again eased (tune.cameraWallEase
   -- a second) once the way clears, not snapped back (Customized Ragdoll's camera jumps both ways)
   local b = { X = -f.X, Y = -f.Y, Z = -f.Z }
-  local at = camera_trace(h, h.pivot, { X = h.pivot.X + b.X * h.d, Y = h.pivot.Y + b.Y * h.d, Z = h.pivot.Z + b.Z * h.d })
-  local want = at and math.max(dist(h.pivot, at) - 10, 0) or h.d
+  local hit = not h.free and h.d > 0
+    and camera_trace(h, h.pivot, { X = h.pivot.X + b.X * h.d, Y = h.pivot.Y + b.Y * h.d, Z = h.pivot.Z + b.Z * h.d })
+    or nil
+  local want = hit and math.max(dist(h.pivot, hit.loc) - 10, 0) or h.d
   if not h.wd or want <= h.wd then
-    h.wd, h.walled = want, at ~= nil
+    h.wd, h.walled = want, hit ~= nil
   elseif h.walled then
     local we = tune.cameraWallEase or 4
     h.wd = h.wd + (want - h.wd) * (we > 0 and 1 - math.exp(-we * dt) or 1)
-    if want - h.wd < 0.5 then h.wd, h.walled = want, at ~= nil end
+    if want - h.wd < 0.5 then h.wd, h.walled = want, hit ~= nil end
   else
     h.wd = want
   end
   local loc = { X = h.pivot.X + b.X * h.wd, Y = h.pivot.Y + b.Y * h.wd, Z = h.pivot.Z + b.Z * h.wd }
+  -- Grazing a floor or water surface along a shallow ray leaves 10 cm of pullback only ~1-2 cm off the surface;
+  -- lift off the hit plane along its normal so the camera stays 10 cm clear (unless blocked above).
+  if hit and hit.normal then
+    local n = hit.normal
+    local clr = (loc.X - hit.loc.X) * n.X + (loc.Y - hit.loc.Y) * n.Y + (loc.Z - hit.loc.Z) * n.Z
+    if clr < 10 then
+      local lift = 10 - clr
+      local up = { X = loc.X + n.X * lift, Y = loc.Y + n.Y * lift, Z = loc.Z + n.Z * lift }
+      if not camera_trace(h, loc, up) then loc = up end
+    end
+  end
+  h.lastLoc = loc
   try(function() h.cam:K2_SetActorLocationAndRotation(loc, rot, false, {}, true) end)
 end
 -- the follow-point hotkey (keys.lua's cameraBone): flip which part the held camera follows, mid-death

@@ -16,6 +16,15 @@ return {
     },
     noSplits = true,           -- true: she is never split top to bottom, by any blow, roll or hit after death (the
                                -- lengthwise hits choose a neck or waist cut by hit position)
+    --[[ 0.9.0 experimental procedural anatomy & slicer (commented out for 0.8.2):
+    procedural = {             -- experimental: procedural exact-plane cuts & BodyParts3D 3D anatomical cross-sections
+      enabled = false,         --   false by default; enable here or in F3 -> Gore to try the 0.9.0 procedural engine
+      style = "organic",       --   "organic" (human organs/bones), "androeidos" (dark-alloy biomech), "simple" (plain flesh)
+      resolution = 256,        --   cross-section texture size: 256, 384 or 512
+      headSplits = true,       --   allow skull/face/hair splits at any angle
+      diagonalSplits = true,   --   allow arbitrary diagonal and vertical splits across Eve and enemies
+    },
+    ]]
     followUpCuts = true,       -- one swing cuts everything it went through (both arms and her body); false: one cut
                                -- a swing, her body when it went through it (a laser trap still cuts along its beam)
     bladeFollow = 0.8,         -- share of deaths with a tracked blade where the blade alone decides the cut; the rest
@@ -75,11 +84,10 @@ return {
     },
   },
   stains = {
-    enabled = false,           -- experimental, F3 → Blood and Dirt: the game's own layer on her skin only
+    enabled = false,           -- experimental, F3 → Blood: the game's own blood layer on her skin only
     splash = { enabled = true }, -- enemy hits/cuts within 10 m splash blood onto her skin
-    dirt = { enabled = true }, -- hard landings, knockdowns and lying dead dirty her skin
-    heal = { enabled = true }, -- healing gradually clears blood and dirt
-    wash = { enabled = true }, -- swimming gradually washes both off
+    heal = { enabled = true }, -- healing gradually clears blood
+    wash = { enabled = true }, -- swimming gradually washes it off
     rest = true,               -- resting at a camp cleans her; a new life starts clean
     fade = 0,                  -- minutes to fade by itself (0: never)
   },
@@ -178,6 +186,7 @@ return {
     pushScale = 1.0,           -- times the game's own throw of a dying enemy (0: drops on the spot; 2: twice as far);
                                -- works with the cuts off too
     push = 0,                  -- cm/s every dying enemy is pushed along the blow on top (0: none)
+    corpseTime = 0,            -- seconds dead enemy bodies stay before dissolving (0: game default, -1: never)
   },
   spawner = {                  -- experimental entity spawner (F3 → Spawner, requires dev = true)
     pick = "M_SkullSword",     -- the NPC the Spawn button and F5 spawn (a kinds alias, a boss key, or "custom")

@@ -6886,8 +6886,8 @@ static void exec_slice(void *context, unsigned char *stack, void *result)
     u16 *txt = *(u16 **)(p + 0x18);
     int len = *(int *)(p + 0x20);
 #ifndef SBSLICE_HOSTED
-    // ("H", "v" and "O" come every frame: cheap, never what hangs, and not worth the stamp)
-    int stamp = txt && len >= 2 && txt[0] != 'H' && txt[0] != 'v' && txt[0] != 'O';
+    // ("H", "v", "O" and "Eu" come every frame: cheap, never what hangs, and not worth the stamp)
+    int stamp = txt && len >= 2 && txt[0] != 'H' && txt[0] != 'v' && txt[0] != 'O' && !(txt[0] == 'E' && txt[1] == 'u');
     if (stamp) {
         int n = 0;
         for (; n < (int)sizeof cmd_now - 1 && n < len - 1 && txt[n]; n++) cmd_now[n] = txt[n] < 128 ? (char)txt[n] : '?';
@@ -7172,6 +7172,10 @@ static void load_cmd(const u16 *txt, int len)
     *o = 0;
     skin_result(out);
 }
+/* 0.9.0 procedural anatomy & slicer bridge (commented out for 0.8.2):
+#include "proc_bridge.c"
+*/
+
 static void exec_slice_cmd(void *context, unsigned char *stack, void *result)
 {
     (void)context; (void)result;
@@ -7181,6 +7185,15 @@ static void exec_slice_cmd(void *context, unsigned char *stack, void *result)
     int len = *(int *)(p + 0x20);
     float *dir = (float *)(p + 0x28);
     if (!txt || len < 2) return;
+/* 0.9.0 procedural command dispatch (commented out for 0.8.2):
+#ifndef SBSLICE_HOSTED
+    if (txt[0] == 'E') {
+        if (txt[1] != 'u') reply_clear();
+        proc_cmd(txt + 1, len - 1, loc, dir, *(u64 *)p);
+        return;
+    }
+#endif
+*/
     if (txt[0] == 'R') {
         u64 rf[2];
         int k = parse_fields(txt + 1, len - 1, rf, 2);

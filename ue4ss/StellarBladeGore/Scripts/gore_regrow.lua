@@ -181,7 +181,25 @@ function M.ghost_end(g)
     if a then get_forced()[a] = nil end
     -- V gives this copy its own skin-weight render resource, even on a partially failed regrow.
     if a and valid(e.copy) then command(string.format("x%x,0,1", a)) end
-    if valid(e.copy) then try(function() e.copy:K2_DestroyComponent(e.copy) end) end
+    -- Destroying a cloth/physics-carrying clone in the same tick can crash mid-step; stop tick/physics, detach,
+    -- and defer destruction to the next frame (guarded by M.ghostGen against world reload).
+    if valid(e.copy) then
+      local cc = e.copy
+      local gen = M.ghostGen or 0
+      try(function() cc:SetComponentTickEnabled(false) end)
+      try(function() cc:SetAllBodiesSimulatePhysics(false) end)
+      try(function() cc:K2_DetachFromComponent(1, 1, 1, false) end)
+      if type(ExecuteWithDelay) == "function" then
+        ExecuteWithDelay(0, function()
+          if (M.ghostGen or 0) == gen and valid(cc) then
+            local okd, errd = pcall(function() cc:K2_DestroyComponent(cc) end)
+            if not okd then log("regrow: copy not destroyed: " .. tostring(errd)) end
+          end
+        end)
+      else
+        try(function() cc:K2_DestroyComponent(cc) end)
+      end
+    end
   end
   g.list, g.mids = {}, {}
   local h = M.sinksHeld

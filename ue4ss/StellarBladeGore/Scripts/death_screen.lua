@@ -16,8 +16,9 @@ function screen.playing(w)
   return out
 end
 local SCREEN_FNS = { WB_Common_btn_1_Event_0 = "press", WB_Common_btn_2_Event_0 = "press", WB_Common_btn_1_Event = "press",
-  WB_Common_btn_2_Event = "press", FinishPressAnimation = "press", FinishYouDieAnimation = "shown" }
-function screen.reset() dead_hud.scans, dead_hud.made, dead_hud.found, screen.rv.shown = 0, nil, nil, nil; screen.seen, screen.vis, screen.gone, screen.press, screen.respawn, screen.revived, screen.last = false, false, false, false, false, false, nil; screen.frozen, screen.shown, screen.hpZero, screen.hpBack, screen.photoTook = false, false, false, 0, nil; screen.offSince, screen.shownAt, screen.introSound = nil, nil, nil end
+  WB_Common_btn_2_Event = "press", FinishPressAnimation = "press", FinishYouDieAnimation = "shown",
+  RefreshState = "state" }
+function screen.reset() dead_hud.scans, dead_hud.made, dead_hud.found, dead_hud.masterTries, screen.rv.shown = 0, nil, nil, nil, nil; screen.seen, screen.vis, screen.gone, screen.press, screen.respawn, screen.revived, screen.last = false, false, false, false, false, false, nil; screen.frozen, screen.shown, screen.hpZero, screen.hpBack, screen.photoTook = false, false, false, 0, nil; screen.offSince, screen.shownAt, screen.introSound = nil, nil, nil; screen.hudState, screen.hudStateAt = nil, nil end
 -- the death and revive screens kept hidden t s into the death: held (Shift+F4, photo mode), else as tune.deathScreen
 -- says: "game" when the game puts them up (at once), "delay" till tune.reviveAt s, "key" till Shift+F4 (or the pad
 -- combo) shows them. Customized Ragdoll support (tune.customizedRagdoll) puts them up as the game does, see-through
@@ -56,7 +57,21 @@ function screen.hook()
   local f, what = next(hk.left)
   if f then
     hk.left[f] = nil
-    local ok = pcall(RegisterHook, "/Game/Art/UI/Widget/HUD/WB_MainHUD_Dead.WB_MainHUD_Dead_C:" .. f, function()
+    local ok = pcall(RegisterHook, "/Game/Art/UI/Widget/HUD/WB_MainHUD_Dead.WB_MainHUD_Dead_C:" .. f, function(ctx)
+      -- WB_MainHUD_Dead.CurrentState (1 Dead, 2 DeadRespawn, 3-5 Coma): changes on the frame Eve dies,
+      -- catching instant hazards (dead water, traps) without waiting 3.8 s for FinishYouDieAnimation.
+      if what == "state" then
+        local w = try(function() return ctx:get() end)
+        local st = w and try(function() return w.CurrentState end)
+        if type(st) == "number" then
+          if st ~= screen.hudState then
+            log(string.format("death screen: its state %s -> %d (%.2f s into the death)",
+              tostring(screen.hudState), st, get_elapsed() or -1))
+          end
+          screen.hudState, screen.hudStateAt = st, os.clock()
+        end
+        return
+      end
       -- (any time: a death the mod never saw is told by it, hm.dead_proof)
       if what == "shown" then screen.youDieAt = os.clock() end
       if not get_active() then return end
@@ -267,11 +282,14 @@ function screen.probe(pawn, grabWaiting)
   if dead_hud.rv and not dead_hud.rv.idx then dead_hud.get("rv") end
   if screen.hudMaster and not screen.hudMaster.idx and not goreCtx.held(screen.hudMaster, true) then screen.hudMaster = nil end
   -- The HUD can predate the watcher. Look it up while Eve is alive, away from cut-opening work.
+  -- Cap to 3 tries with backoff (5 s, 20 s, 60 s) so a missing/hidden HUD does not trigger a 35-70 ms FindAllOf every 10 s.
   local tune = get_tune()
   local now = os.clock()
   if not active and not grabWaiting and not screen.hudMaster and (tune.deathScreen ~= "game" or tune.hideHud ~= false)
-    and now >= (dead_hud.masterAt or 0) and goreCtx.gore and goreCtx.gore.native_ready() then
-    dead_hud.masterAt = now + 10
+    and now >= (dead_hud.masterAt or 0) and (dead_hud.masterTries or 0) < 3
+    and goreCtx.gore and goreCtx.gore.native_ready() then
+    dead_hud.masterTries = (dead_hud.masterTries or 0) + 1
+    dead_hud.masterAt = now + (dead_hud.masterTries == 1 and 5 or dead_hud.masterTries == 2 and 20 or 60)
     dead_hud.find_master()
   end
   try(function() screen.revive(grabWaiting and 0 or elapsed, grabWaiting) end)

@@ -37,13 +37,15 @@ cp "$PAKDIR"/ZZ_StellarBladeGore_P.{utoc,ucas,pak} "$PAKS/"
 cp "$PAKDIR"/ZZ_StellarBladeGore_Face_P.{utoc,ucas,pak} "$PAKS/"
 # Never ship a developer's local overrides: extracting an update must preserve player settings.
 for script in "$SCRIPTS"/*.lua; do
-  case ${script##*/} in settings.lua|menu.lua) continue ;; esac
+  case ${script##*/} in settings.lua|menu.lua|proc_gore.lua) continue ;; esac
   cp "$script" "$MODS/StellarBladeGore/Scripts/"
 done
 # (no FText constructor signature: UE4SS calls it as the game starts, and with the Steam overlay on that call
 # closes the game at launch, so the install instructions tell players to disable it; 0.4.1 report)
 "$ROOT/native/sbslice/build.sh" "$CACHE/release/sbslice" >/dev/null
 cp "$CACHE/release/sbslice/main.dll" "$MODS/SBSlice/dlls/main.dll"
+# 0.9.0 procedural anatomy atlas (commented out for 0.8.2):
+# [[ -f $ROOT/native/sbslice/anatomy_vol.bin ]] && cp "$ROOT/native/sbslice/anatomy_vol.bin" "$MODS/SBSlice/dlls/anatomy_vol.bin"
 # enabled.txt turns a mod on without touching mods.txt (UE4SS 3 reads both)
 touch "$MODS/StellarBladeGore/enabled.txt" "$MODS/SBSlice/enabled.txt"
 sed -n '/^<!-- install -->$/,/^<!-- \/install -->$/p' "$ROOT/README.md" | sed '1d;$d' > "$STAGE/StellarBladeGore-README.md"

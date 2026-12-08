@@ -34,7 +34,7 @@ SEL=" $* "
 explicit=$#
 for group in "$@"; do
   case "$group" in
-    unit|weapon|stats|rows|addr|alive|newobj|phys|split|waist|arm|head|mark|enemy) ;;
+    unit|weapon|stats|rows|addr|alive|newobj|phys|split|waist|arm|head|mark|enemy|anatomy|proc_slice) ;;
     *) echo "unknown native test group: $group" >&2; exit 2 ;;
   esac
 done
@@ -78,6 +78,18 @@ if on alive; then
   r=$(ASAN_OPTIONS=detect_leaks=0 "$OUT-alive" | tail -1)
   echo "alive: $r"
   [[ $r == PASS ]] || { ASAN_OPTIONS=detect_leaks=0 "$OUT-alive" | grep FAIL; fail=1; }
+fi
+if on anatomy; then
+  clang -O2 -w -o "$OUT-anatomy" test_anatomy.c -lm
+  r=$(ANAT_VOL_PATH=../anatomy_vol.bin "$OUT-anatomy" | tail -1)
+  echo "anatomy: $r"
+  [[ $r == PASS ]] || fail=1
+fi
+if on proc_slice; then
+  clang -O2 -w -o "$OUT-proc-slice" test_proc_slice.c -lm
+  r=$("$OUT-proc-slice" | tail -1)
+  echo "proc_slice: $r"
+  [[ $r == PASS ]] || fail=1
 fi
 # objects watched as they are made ("O", new_watch) on a made-up object array and listener list
 if on newobj; then

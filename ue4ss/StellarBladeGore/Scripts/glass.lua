@@ -101,18 +101,33 @@ local function bar_pct(cached)
   -- the widget showing it, kept: FindAllOf costs about 35 ms, looked for again 5 s after it was lost, then twice as
   -- long after each look that finds none, up to a minute (with no bar to find, a hidden HUD or a HUD mod, it was a
   -- 35 ms hitch every 5 s all session: a Nexus report of microstutter)
+  -- If the game created a new PlayerInfo HUD widget, drop the old cached bar so a stale 0.000 reading isn't kept.
+  if st.barNew then
+    st.barNew = nil
+    local before = valid(st.barHud) and pct_of(st.barHud) or nil
+    st.barHud = nil
+    if before then
+      log(string.format("HP bar: the game made a new HUD: her bar is its, not the old one's %.3f", before))
+    end
+  end
   if valid(st.barHud) then
     local pct = pct_of(st.barHud)
     if pct then return pct end
   end
   st.barHud = nil
-  -- (one the game made since, handed out by the widget watch, M.hud_made: no search, a property read)
+  -- (one the game made since, handed out by the widget watch, M.hud_made: no search, a property read; prefer visible)
+  local firstW, firstPct
   for i = #(st.hudMade or {}), 1, -1 do
     local w = st.hudMade[i]
     local pct = valid(w) and pct_of(w)
-    if pct then st.barHud, st.barWait, st.hudMade = w, nil, {}; return pct end
-    if not valid(w) then table.remove(st.hudMade, i) end
+    if pct then
+      if not firstW then firstW, firstPct = w, pct end
+      if try(function() return w:IsVisible() end) ~= false then st.barHud, st.barWait, st.hudMade = w, nil, {}; return pct end
+    elseif not valid(w) then
+      table.remove(st.hudMade, i)
+    end
   end
+  if firstW then st.barHud, st.barWait, st.hudMade = firstW, nil, {}; return firstPct end
   if cached or os.clock() < (st.barTry or 0) then return nil end
   st.barWait = math.min((st.barWait or 0.5) * 2, 60)
   st.barTry = os.clock() + st.barWait
@@ -458,6 +473,7 @@ function M.hud_made(w)
   st.hudMade = st.hudMade or {}
   if #st.hudMade >= 4 then table.remove(st.hudMade, 1) end
   st.hudMade[#st.hudMade + 1] = w
+  if valid(w) and try(function() return w.ProgressBar_HP end) ~= nil then st.barNew = true end
 end
 -- when bar_pct may look for the bar again (main.lua's lethal watch)
 function M.bar_next() return st.barTry or 0 end

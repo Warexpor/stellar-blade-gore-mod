@@ -233,6 +233,45 @@ F.t = F.t + 0.1; E.tick(pawn, herMesh)
 check(cleared == 1, "scripted-death blood is cleaned up with its actor")
 E.forget()
 
+-- A kept corpse whose ragdoll freezes via pose snapshot / lockup must NOT trigger "up again" and strip its gore.
+local keepGone = 0
+tune.enemies.corpseTime = 60
+tune.enemies.keepAngelBodies = false
+ctx2.gore = {
+  busy = function() return false end,
+  enemy_cut = function() return true, "limb" end,
+  enemy_hit = function() end,
+  enemy_gone = function() keepGone = keepGone + 1 end,
+  enemy_fading = function() end,
+}
+local fSim, fVis = false, true
+local fMesh = F.obj("KeepMesh", "SkeletalMeshComponent", { bLockupSimulatePhysics = false })
+fMesh.IsSimulatingPhysics = function(_, b) return fSim and tostring(b) == "Bip001-Pelvis" end
+fMesh.GetSocketLocation = function() return v(100, 0, 100) end
+fMesh.IsVisible = function() return fVis end
+local fEnemy = F.obj("CH_M_NA_17_Blueprint_C_1", "CH_M_NA_17_Blueprint_C", {
+  Mesh = fMesh, bActorIsBeingDestroyed = false,
+  bSupportRagdollPoseSnapshot = true, bLockupSimulatePhysics = false,
+  RagdollInfo = { bRegisterPoseSnapshot = true, bPoseSnapshot = false, bStopSimulatePhysics = false },
+})
+fEnemy.K2_GetActorLocation = function() return v(100, 0, 100) end
+chars[1] = { obj = fEnemy, addr = fEnemy:GetAddress(), cls = "CH_M_NA_17_Blueprint_C" }
+F.t = F.t + 0.1; E.tick(pawn, herMesh)
+fSim = true
+F.t = F.t + 0.1; E.tick(pawn, herMesh)
+check(fEnemy.bSupportRagdollPoseSnapshot == false and fEnemy.RagdollInfo.bRegisterPoseSnapshot == false,
+  "kept corpse disables pose snapshot on death")
+-- Even if the engine still locks up physics and turns IsSimulatingPhysics false, gore stays intact.
+fSim = false
+fEnemy.bLockupSimulatePhysics = true
+for _ = 1, 20 do F.t = F.t + 0.2; E.tick(pawn, herMesh) end
+check(keepGone == 0, "frozen pose-snapshotted corpse does not trigger 'up again' cleanup")
+-- Once the corpse is finally hidden back into its pool, cleanup runs and snapshot support restores.
+fVis = false
+F.t = F.t + 0.1; E.tick(pawn, herMesh)
+check(fEnemy.bSupportRagdollPoseSnapshot == true, "hidden pooled corpse restores bSupportRagdollPoseSnapshot")
+E.forget()
+
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end
 check(#F.errors == 0, "no errors (" .. table.concat(F.errors, "; ") .. ")")
 print(fails == 0 and "PASS" or "FAIL")

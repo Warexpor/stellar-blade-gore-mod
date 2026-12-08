@@ -131,6 +131,7 @@ local self_saved = nil      -- { mesh, resp }: her PhysicsBody response before a
 -- their sinks are put back once the last cut corpse of a kind is gone (see M.enemy_gone). faced: enemies built like
 -- Eve (the Airborne Squad: her skeleton, a separate face mesh), cut with her rules: the face goes with the head
 local enemy = { owned = setmetatable({}, { __mode = "k" }), kept = setmetatable({}, { __mode = "k" }), cur = nil, faced = {},
+  kinds = {},
   shrink = {}, -- { a, s, t0, over }: a dissolving corpse's caps shrinking away (M.enemy_fading)
   faded = {} }
 local TICK_S = 0.033 -- main.lua polls every 33 ms
@@ -799,7 +800,12 @@ local function cap(pawn, mesh, o, bone, built)
   local pmc_cls = o.p and load_obj("/Script/ProceduralMeshComponent.ProceduralMeshComponent")
   if pmc_cls then
     local c, verts, tris, normals, uvs, tangents, colors
+    -- 0.9.0 procedural anatomy cap path (commented out for 0.8.2):
+    -- local cur_kind = enemy.cur and enemy.kinds[enemy.cur] or nil
+    -- local proc_anat = M.proc and M.proc.enabled() and M.proc.ready and not built
+    --   and M.proc.style() ~= "simple" and M.proc.is_humanoid(pawn, mesh, cur_kind)
     if built then c, verts, tris, normals, uvs, tangents, colors = table.unpack(built)
+    -- elseif proc_anat then c, verts, tris, normals, uvs, tangents, colors = M.proc.anatomical_lid_mesh(o, g.capScale or 1.05, mesh)
     elseif M.tachy() and g.tachyLids then c, verts, tris, normals, uvs, tangents, colors = M.tachy_lid(o, g.tachyCapScale or 1.0, M.tachy())
     else c, verts, tris, normals, uvs, tangents, colors = lid_mesh(o, g.capScale or 1.05) end
     mark("cap mesh")
@@ -817,6 +823,17 @@ local function cap(pawn, mesh, o, bone, built)
       local sections = made and try(function() return pmc:GetNumSections() end) or 0
       mark("cap section")
       if sections > 0 then
+        --[[ 0.9.0 procedural anatomy cap material upgrade (commented out for 0.8.2):
+        if proc_anat then
+          if M.proc.upgrade_cap(pawn, mesh, pmc, o, bone, cur_kind, false) then
+            if e then e.mat = "proc_anat" end
+          else
+            local fb = M.cap_mat(built)
+            set_cap_material(pmc, load_obj(fb))
+            if e then e.mat = fb end
+          end
+        end
+        ]]
         kind = string.format("lid %d points", #o.p)
         lid = pmc
       else
@@ -1452,6 +1469,32 @@ local function hair_of(pawn)
 end
 M.hair_of = hair_of
 
+-- 0.9.0 Procedural exact-plane slicer & real BodyParts3D volumetric anatomy bridge (commented out for 0.8.2).
+local clone_of
+M.proc = nil
+--[[
+M.proc = dofile("ue4ss/Mods/StellarBladeGore/Scripts/proc_gore.lua")(M, {
+  cfg = cfg, command = command, fire = M.fire, load_obj = load_obj, log = log,
+  bone_loc = bone_loc, vec = vec, add = add, sub = sub, scale = scale, norm = norm, dot = dot, cross = cross,
+  get_guards = function() return try, valid end, face_of = face_of,
+  already_cut = already_cut,
+  clone_of = function(...) return clone_of(...) end,
+  physics_of = function(m) return ctx.physics_of and ctx.physics_of(m) or nil end,
+  need_ragdoll = function(k) if ctx.on_need_ragdoll then try(function() ctx.on_need_ragdoll(k) end) end end,
+  record_cuts = function(mesh, bones, owner)
+    local a = addr(mesh)
+    local sm = enemy.asset(mesh)
+    for _, b in ipairs(bones or {}) do
+      if PARTS[b] then
+        local c = { addr = a, bone = b, sm = sm, proc = true }
+        cuts[#cuts + 1] = c
+        if owner and owner ~= 0 then enemy.owned[c] = owner end
+      end
+    end
+  end,
+})
+]]
+
 -- a beheading: headwear riding her neck (a veil's hood) goes with the head, not the stump.
 -- Master-pose hair follows the head bone on its own; only socket riders off the head move.
 function M.headwear_to_head(pawn, mesh)
@@ -1977,16 +2020,16 @@ local function cut_limb(pawn, mesh, bone, why, blow, face, blade)
   if blade then
     local bn = dot(blade.n, axis) < 0 and scale(blade.n, -1) or blade.n
     local ang = math.acos(math.max(-1, math.min(1, dot(bn, axis))))
-    local max = math.rad(g.sliceTilt or 45)
+    local max = math.rad(g.sliceTilt or 22)
     local k = ang > max and max / ang or 1
     n = norm(add(scale(axis, 1 - k), scale(bn, k))) or axis
     lean = string.format(" along the blade (%.0f deg)", math.deg(math.acos(math.min(1, dot(n, axis)))))
     d = nil
   end
-  if d and (g.blowTilt or 35) > 0 then
+  if d and (g.blowTilt or 22) > 0 then
     local p = norm(sub(axis, scale(d, dot(axis, d))))
     if p and dot(p, axis) > 0.2 then
-      local max = math.rad(g.blowTilt or 35)
+      local max = math.rad(g.blowTilt or 22)
       local ang = math.acos(math.min(1, dot(p, axis)))
       local k = ang > max and max / ang or 1
       n = norm(add(scale(axis, 1 - k), scale(p, k))) or axis
@@ -2858,7 +2901,7 @@ end
 
 -- a copy of src on the pawn: same mesh, materials and transform, hidden, LOD0, not ticking (so nothing replaces the
 -- pose copied onto it) until the split opens
-local function clone_of(pawn, src, frozenPiece)
+clone_of = function(pawn, src, frozenPiece)
   local cls = load_obj("/Script/Engine.SkeletalMeshComponent")
   if not cls then return nil end
   local id = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = vec(0, 0, 0), Scale3D = vec(1, 1, 1) }
@@ -4021,7 +4064,36 @@ function start(pawn, mesh, hit, why, kind, out, plane, blade, mute, noCore)
   if g.enabled == false then return false end
   if native.state ~= "ready" then log(kind .. " skipped (" .. why .. "): sbslice.dll is " .. native.state); return false end
   if pending then log(kind .. " skipped (" .. why .. "): another cut is still opening"); return false end
-  -- an enemy is never split (a split rebuilds Eve's outfit pieces and needs her whole), and has no face of its own
+  --[[ 0.9.0 Unified Full-Procedural Exact-Plane Slicer (commented out for 0.8.2):
+  local proc_on = M.proc and M.proc.enabled() and M.proc.ready
+  local pcfg = type(g.procedural) == "table" and g.procedural or {}
+  if proc_on and pcfg.exactMesh ~= false and why ~= "lowarm" and not M.smash_once and not M.full_smash_once then
+    local p_at, p_n, p_hint
+    if plane and plane.at and plane.n then
+      p_at, p_n, p_hint = plane.at, plane.n, plane.hint
+    else
+      p_at, p_n, p_hint = M.proc.make_plane(pawn, mesh, kind, hit, out, blade, M.bone_once)
+    end
+    if p_at and p_n then
+      local cur_kind = enemy.cur and enemy.kinds[enemy.cur] or nil
+      local push_dir = out or (aimed and os.clock() - aimed.t < 1 and aimed.d) or nil
+      if M.proc.cut_plane(pawn, mesh, p_at, p_n, {
+        why = why,
+        kind_name = kind,
+        hint_kind = p_hint,
+        owner = enemy.cur or 0,
+        kind = cur_kind,
+        push = push_dir,
+      }) then
+        aimed = nil
+        if not mute and sfx then pcall(sfx, pawn, p_at, "cut") end
+        M.on_hit(pawn, mesh, p_at)
+        return true
+      end
+    end
+  end
+  ]]
+  -- an enemy is never split (a split rebuilds Eve's outfit pieces and needs her whole)
   if enemy.cur and kind == "split" then log("split skipped (" .. why .. "): not on an enemy"); return false end
   -- vertical splits off altogether (noSplits): only the test keys still split (a diagonal is not one)
   if kind == "split" and g.noSplits == true and not (plane and plane.diag) and why ~= "F11" and why ~= "F5" then
@@ -4646,6 +4718,7 @@ function M.tick(pawn, tm)
   pools_tick()
   tm("gore pools")
   lids_tick()
+  if M.proc then M.proc.tick() end
   tm("gore lids")
   -- Timers continue at gore-tick speed. Ready impact work is serviced one item per render frame by pump().
   for i = #later, 1, -1 do
@@ -4877,6 +4950,7 @@ local function cleanup_eve(pawn, mesh, theirs)
   end
   caps = {}
   skinned = {}
+  if M.proc then M.proc.cleanup(0) end
   local nh = 0
   for _, pc in ipairs(hung) do
     if valid(pc) then try(function() pc:BreakConstraint() end); try(function() pc:K2_DestroyComponent(pc) end); nh = nh + 1 end
@@ -5039,8 +5113,9 @@ dofile("ue4ss/Mods/StellarBladeGore/Scripts/gore_regrow.lua")(M, cfg, load_obj,
 -- ---- enemies (enemies.lua) ----
 -- a cut on an enemy's corpse: along the blade when the blow gives one (gore.blow, never a split), else kind ("limb",
 -- "head", or "torso"); h: { loc, dir, fwd, n, how, push, bone }. Returns what it started, or nil
-function M.enemy_cut(owner, pawn, mesh, h, kind, faced, mute, noCore)
+function M.enemy_cut(owner, pawn, mesh, h, kind, faced, mute, noCore, ekind)
   if faced then enemy.faced[owner] = true end
+  if ekind then enemy.kinds[owner] = ekind end
   return enemy.run(owner, function()
     if pending then return nil end
     h = h or {}
@@ -5108,7 +5183,9 @@ function M.enemy_gone(owner, mesh, how)
     if c.sm then sms[c.sm] = true end
   end)
   enemy.faced[owner] = nil
+  enemy.kinds[owner] = nil
   enemy.faded[owner] = nil
+  if M.proc then M.proc.cleanup(owner) end
   if pending and pending.owner == owner then pending = nil end
   -- (a destroyed actor's memory is still there until the next garbage collection: enemies.lua polls every tick)
   local a = mesh and addr(mesh) -- (GetAddress reads nothing of the object)
@@ -5168,6 +5245,7 @@ function M.enemy_fading(owner, quiet)
   spawned = drop(spawned, function(c) if enemy.alive(c) then c:Deactivate(); c:K2_DestroyComponent(c); nf = nf + 1 end end)
   bleeds = drop(bleeds)
   trackers = drop(trackers)
+  if M.proc then M.proc.fade(owner) end
   if not quiet or nc + nf > 0 then
     log(string.format("enemy %x %s: %d caps, %d effects removed", owner, quiet and "dissolving, a late cut's" or "dissolving", nc, nf))
   end
@@ -5305,11 +5383,13 @@ function M.forget(pawn)
   M.held, M.held_sword, M.blocking, M.pieceHid, M.photoHid = {}, nil, nil, nil, nil
   piece_releases = {}
   M.sinksHeld = nil
+  M.ghostGen = (M.ghostGen or 0) + 1
   bleed_logged = false
   faceCache = {}
   M.faceMorphCache = {}
   pending, collision_saved, self_saved, copy_watch, limb_watch = nil, nil, nil, nil, nil
-  enemy.owned, enemy.cur, enemy.faced, enemy.faded, enemy.shrink = setmetatable({}, { __mode = "k" }), nil, {}, {}, {}
+  enemy.owned, enemy.cur, enemy.faced, enemy.kinds, enemy.faded, enemy.shrink = setmetatable({}, { __mode = "k" }), nil, {}, {}, {}, {}
+  if M.proc then M.proc.cleanup(nil) end
   M.assets.forget()
   bone_lists.clear()
   M.nosink_cmd = {}

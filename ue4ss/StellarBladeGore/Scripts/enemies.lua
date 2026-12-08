@@ -74,6 +74,7 @@ end
 -- kind_of only knows the curated Blueprint, so variants would track as roster rows and never cut. Eve herself
 -- (CH_P_) is never it. Cached by address; cleared when the actor goes and on forget.
 local angelCache, angelKind = {}, nil
+local warmaidenKind = { alias = "Warmaiden", label = "Warmaiden", bp = "/Game/Warmaidens/Humanoid", face = true, humanoid = true }
 local function angel_kind_for(c, refresh)
   local a = c.addr
   local cached = angelCache[a]
@@ -87,10 +88,19 @@ local function angel_kind_for(c, refresh)
     local nm = try(function() return sm:GetFName():ToString() end) or ""
     if nm == "" then nm = try(function() return sm:GetFullName() end) or "" end
     if nm == "" then return nil end
+    local cl = (c.cls or ""):lower()
+    local nl = nm:lower()
     if nm:find("AirborneSquad", 1, true) or nm:find("CH_P_EVE_01_Body", 1, true) then
       if not angelKind then for _, x in ipairs(kinds()) do if x.alias == "N_AirborneSquad" then angelKind = x break end end end
       k = angelKind
       if k then log(string.format("following %s %x (%s): Eve-bodied story angel, cut as %s", k.alias, a, c.cls, k.alias)) end
+    elseif cl:find("warmaiden", 1, true) or cl:find("warmaid", 1, true) or cl:find("dronemaiden", 1, true)
+      or nl:find("warmaiden", 1, true) or nl:find("warmaid", 1, true) or nl:find("dronemaiden", 1, true) then
+      local has_bip = try(function() return mesh:GetBoneIndex(FN["Bip001-Pelvis"]) end)
+      if type(has_bip) == "number" and has_bip >= 0 then
+        k = warmaidenKind
+        log(string.format("following %s %x (%s): modded humanoid replacer (%s)", k.alias, a, c.cls, nm))
+      end
     end
   end
   angelCache[a] = k or false
@@ -560,6 +570,26 @@ local function poll_hit(e)
 end
 
 local function simulating(e) return try(function() return e.mesh:IsSimulatingPhysics(FN["Bip001-Pelvis"]) end) == true end
+-- Stellar Blade's death show freezes a settled ragdoll after PoseSnapshotDelayTime (~1-3 s) via
+-- bLockupSimulatePhysics / RagdollInfo.bPoseSnapshot / bStopSimulatePhysics, which turns IsSimulatingPhysics false
+-- while the dead corpse still lies on the ground. Treat that as a frozen corpse, not "up again".
+local function frozen_corpse(e)
+  if try(function() return e.obj.bLockupSimulatePhysics end) == true then return true end
+  if try(function() return e.mesh.bLockupSimulatePhysics end) == true then return true end
+  local ri = try(function() return e.obj.RagdollInfo end)
+  if ri then
+    if try(function() return ri.bPoseSnapshot end) == true then return true end
+    if try(function() return ri.bStopSimulatePhysics end) == true then return true end
+  end
+  return false
+end
+local function no_corpse_snapshot(e)
+  local was = try(function() return e.obj.bSupportRagdollPoseSnapshot end)
+  if was ~= nil then e.snapWas = was end
+  try(function() e.obj.bSupportRagdollPoseSnapshot = false end)
+  try(function() e.obj.RagdollInfo.bRegisterPoseSnapshot = false end)
+  try(function() e.obj.RagdollInfo.bPoseSnapshot = false end)
+end
 local function dying(o) return try(function() return o.bActorIsBeingDestroyed end) ~= false end
 
 -- what a corpse's slots show: a material's name, a dynamic instance's parent's. The game's despawn show swaps them
@@ -713,15 +743,20 @@ local function drop_boss_weapons(e)
   elseif #candidates == 0 then log(e.kind.alias .. ": no visible weapon component found to drop") end
 end
 M._drop_boss_weapons, M._restore_boss_weapons = drop_boss_weapons, restore_boss_weapons
-local function match_spawn(o, a, k)
+local function match_spawn(o, a, k, e)
   local miss
   for i = #expect, 1, -1 do
     local x = expect[i]
     if os.clock() - x.t > 10 then table.remove(expect, i)
-    elseif x.kind.alias == k.alias then
+    elseif x.kind.alias == k.alias or (k.humanoid and not k.row) then
       local l = try(function() return vof(o:K2_GetActorLocation()) end)
       local d = l and len(sub(l, x.at))
-      if d and d < (k.row and M.BOSS_FAR or 800) then mine[a] = true; table.remove(expect, i); break end
+      if d and d < (k.row and M.BOSS_FAR or 800) then
+        mine[a] = true
+        if e and not e.row then e.row = x.kind.row or (not x.kind.custom and x.kind.alias) or nil end
+        table.remove(expect, i)
+        break
+      end
       miss = d
     end
   end
@@ -742,7 +777,7 @@ local function adopt(o, a, cls, k, cuts)
   -- turns up (BOSS_FAR): Tachy comes in from off where she was asked for, wasn't taken for one spawned here, and
   -- Passive Bosses never touched her (she attacked, playtest). Told by alias: a setting changed in the menu that
   -- spawned it makes the kinds over (Scarlet, Tachy and the Royal Guard weren't taken for hers, playtest)
-  local miss = match_spawn(o, a, k)
+  local miss = match_spawn(o, a, k, e)
   ;((mine[a] or miss or k.row) and log or vlog)(string.format("following %s %x (%s)%s%s%s", k.alias, a, cls,
     mine[a] and ", spawned here" or "", miss and not mine[a] and string.format(", not the one asked for (%.0f cm off)", miss) or "",
     e.slice ~= nil and string.format(", its own slicer %s -> off", tostring(e.slice)) or ""))
@@ -756,6 +791,7 @@ local function gone(a, e, how, why)
   angelCache[a] = nil
   if e.kind.row and ctx.bosses then ctx.bosses.gone(a, e) end
   if (e.cut or e.angelBlood) and ctx.gore then try(function() ctx.gore.enemy_gone(a, e.mesh, how) end) end
+  if how == nil and e.snapWas ~= nil then try(function() e.obj.bSupportRagdollPoseSnapshot = e.snapWas end) end
   restore_boss_weapons(e, how == nil)
   if e.cut then log(string.format("%s %x %s: its gore removed", e.kind.alias, a, why)) end
 end
@@ -813,6 +849,72 @@ local function angel_keep_tick()
   return angelKept ~= nil
 end
 
+-- Corpse Stay Time (tune.enemies.corpseTime): holds DespawnTimeAfterDeath on each followed enemy's CharacterTable row
+-- while enemies of that row are around (alive or dead, so the timer is already patched before they die), and restores
+-- it once none remain, on level reload, or when set back to Game Default (0).
+local corpseKept, corpseRetry = {}, {}
+local WARMAIDEN_ROWS = {
+  { "clriketb", { "M_ClriketB" } },
+  { "cricket", { "M_ClriketA", "M_ClriketB", "M_ClriketCGrab" } },
+  { "hedgea", { "M_HedgeBoarA" } },
+  { "hedgeb", { "M_HedgeBoarB" } },
+  { "infected", { "M_LabMutant" } },
+  { "heavyguard", { "M_SkullJuggernaut", "M_SkullHammer" } },
+  { "guard", { "M_SkullSword", "M_SkullSpear", "M_SkullHammer", "M_VipGuard" } },
+  { "lump", { "M_Lump", "M_LumpWhite", "M_LumpB" } },
+  { "dronemaiden", { "M_SkullGunner" } },
+  { "na_19", { "M_SkullGunner" } },
+  { "na_58", { "M_VipGuard" } },
+}
+local function corpse_rows_for(e)
+  local r = e.row or (e.kind and (e.kind.row or (not e.kind.custom and e.kind.alias ~= "Warmaiden" and e.kind.alias))) or nil
+  if r then return { r } end
+  if e.kind and e.kind.alias == "Warmaiden" then
+    local cl = (e.cls or ""):lower()
+    for _, m in ipairs(WARMAIDEN_ROWS) do
+      if cl:find(m[1], 1, true) then return m[2] end
+    end
+    return { "M_ClriketA", "M_ClriketB", "M_SkullSword", "M_SkullSpear", "M_SkullGunner", "M_LabMutant", "M_HedgeBoarA", "M_HedgeBoarB", "M_Lump", "M_VipGuard" }
+  end
+  return nil
+end
+local function corpse_keep_secs()
+  local v = tonumber(cfg().corpseTime) or 0
+  if v < 0 then return 86400 end
+  if v > 0 then return math.max(v, 30) end
+  return nil
+end
+local function corpse_keep_tick()
+  local want = corpse_keep_secs()
+  local need = {}
+  if want then
+    for _, e in pairs(known) do
+      local rows = corpse_rows_for(e)
+      if rows then
+        for _, row in ipairs(rows) do need[row] = want end
+      end
+    end
+  end
+  local now = os.clock()
+  for row, held in pairs(corpseKept) do
+    if need[row] ~= held and now >= (corpseRetry[row] or 0) then
+      local err = ctx.bosses and ctx.bosses.unkeep_despawn and ctx.bosses.unkeep_despawn(row, need[row] and "corpse time changed" or "corpse stay off")
+        or (not (ctx.bosses and ctx.bosses.unkeep_despawn) and "bosses unavailable")
+      if err then corpseRetry[row] = now + 5
+      else corpseKept[row], corpseRetry[row] = nil, nil end
+    end
+  end
+  for row, secs in pairs(need) do
+    if not corpseKept[row] and now >= (corpseRetry[row] or 0) then
+      local err = ctx.bosses and ctx.bosses.keep_despawn and ctx.bosses.keep_despawn(row, secs)
+        or (not (ctx.bosses and ctx.bosses.keep_despawn) and "bosses unavailable")
+      if err then corpseRetry[row] = now + 5
+      else corpseKept[row], corpseRetry[row] = secs, nil end
+    end
+  end
+  return next(corpseKept) ~= nil
+end
+
 -- the kill: its cut, once gore is free (one cut opens at a time), tried for killWait seconds. What it waited for is
 -- moved on with the body (its pelvis when it was asked and now): a corpse cut after another's flew on meanwhile, and
 -- the blade's plane was left where it had been
@@ -849,7 +951,7 @@ local function try_cut(pawn, a, e)
   -- naytibas get no metal bone either: Tachy's core is built for Eve and reads wrong on monsters (angels keep it)
   local mute = e.kind.row and nil or true
   local noCore = (e.kind.bp or ""):find("/Monster/", 1, true) and true or nil
-  local got = ctx.gore.enemy_cut(a, e.obj, e.mesh, r.h, r.kind, e.kind.face, mute, noCore)
+  local got = ctx.gore.enemy_cut(a, e.obj, e.mesh, r.h, r.kind, e.kind.face, mute, noCore, e.kind)
   -- (a corpse hit cuts along her blade or not at all: the fallback took the nearest limb wherever it was, the right
   -- arm off its flying chest for a swing through its cut-off left arm, playtest)
   if not got and not ctx.gore.busy() and not r.blade_only then
@@ -860,7 +962,7 @@ local function try_cut(pawn, a, e)
     local h = { loc = r.loc, push = r.h and r.h.push }
     r.h = nil
     for _, k in ipairs({ "limb", "head", "torso" }) do
-      if not r.tried[k] and not (k == "torso" and e.kind.noTorso) then r.kind = k; got = ctx.gore.enemy_cut(a, e.obj, e.mesh, h, k, e.kind.face, mute, noCore); if got then break end; r.tried[k] = true end
+      if not r.tried[k] and not (k == "torso" and e.kind.noTorso) then r.kind = k; got = ctx.gore.enemy_cut(a, e.obj, e.mesh, h, k, e.kind.face, mute, noCore, e.kind); if got then break end; r.tried[k] = true end
     end
   end
   if got or ctx.gore.busy() then
@@ -1993,7 +2095,7 @@ function M.tick(pawn, mesh, tm)
         if is_angel(k) then e.kind = k end
         -- A pooled actor can already be followed when the game reuses it for a request.
         if not mine[c.addr] then
-          match_spawn(c.obj, c.addr, k)
+          match_spawn(c.obj, c.addr, k, e)
           if mine[c.addr] then
             log(string.format("following %s %x (%s), reused for spawn", k.alias, c.addr, c.cls))
             if k.row and ctx.bosses then ctx.bosses.adopted(c.addr, e, true) end
@@ -2039,6 +2141,9 @@ function M.tick(pawn, mesh, tm)
             end
             if sim and not hidden(e) then
               e.dead, e.t, e.still, e.looks = true, os.clock(), 0, looks(e.mesh)
+              if corpse_keep_secs() ~= nil or (cfg().keepAngelBodies == true and is_angel(k)) then
+                no_corpse_snapshot(e)
+              end
               local okw, ew = pcall(k.row and mine[c.addr] and drop_boss_weapons or weapons_on_ragdoll, e)
               if not okw then log("weapon on its ragdoll: " .. tostring(ew)) end
               -- (its outfit's KawaiiPhysics off on its ragdoll, as hers: gore.kawaii)
@@ -2053,8 +2158,9 @@ function M.tick(pawn, mesh, tm)
               local cut_now = cuts and math.random() <= (g.cutChance or 1.0)
               local corpses = 0
               local kept = angelKept ~= nil
+              local corpseKeepOn = next(corpseKept) ~= nil
               for _, x in pairs(known) do
-                if x.cut and not (kept and is_angel(x.kind)) then corpses = corpses + 1 end
+                if x.cut and not (kept and is_angel(x.kind)) and not corpseKeepOn then corpses = corpses + 1 end
               end
               if cut_now and corpses >= (g.maxCorpses or 6) then
                 log(string.format("%s %x died: %d cut corpses already (maxCorpses), left whole", k.alias, c.addr, corpses))
@@ -2073,7 +2179,7 @@ function M.tick(pawn, mesh, tm)
             if hidden(e) then
               gone(c.addr, e, nil, "hidden (back in its pool)")
               seen[c.addr] = nil
-            elseif not sim then
+            elseif not sim and not frozen_corpse(e) then
               -- up again (its death undone, or the actor reused): after a second of not simulating
               e.still = e.still + math.max(dt, TICK_S)
               if e.still > 1.0 then
@@ -2082,7 +2188,11 @@ function M.tick(pawn, mesh, tm)
               end
             else
               e.still = 0
-              if e.scaleAt and os.clock() >= e.scaleAt then scale_push(e) end
+              if not sim and not e.frozen then
+                e.frozen = true
+                log(string.format("%s %x: ragdoll froze (pose snapshot): keeping gore", e.kind.alias, c.addr))
+              end
+              if sim and e.scaleAt and os.clock() >= e.scaleAt then scale_push(e) end
               -- (its materials every 0.5 s, a far one on its own poll: up to 8 slots, 4 engine reads each, for every
               -- corpse near her 8 times a second were a good part of the enemies' poll after a fight; the caps and
               -- bleeds go a few frames later as it dissolves)
@@ -2099,7 +2209,7 @@ function M.tick(pawn, mesh, tm)
                 end
               end
               if e.faded or not cuts then -- nothing more on a body going (cuts off: the push was all)
-              elseif e.want then try_cut(pawn, c.addr, e) elseif near then corpse_hit(pawn, c.addr, e) end
+              elseif e.want then try_cut(pawn, c.addr, e) elseif near and sim then corpse_hit(pawn, c.addr, e) end
             end
           end
         end
@@ -2114,6 +2224,7 @@ function M.tick(pawn, mesh, tm)
   for a in pairs(angelCache) do if not seenCharacters[a] then angelCache[a] = nil end end
   for a, event in pairs(deathEvents) do if now - event.t >= 2 then deathEvents[a] = nil end end
   angel_keep_tick()
+  corpse_keep_tick()
 end
 -- ---- her death in an enemy's grab (tune.enemies.grab) ----
 -- Raven grabbed her and hit her again and again; she died on one of the hits, the mod's ragdoll took her out of it at
@@ -2445,7 +2556,7 @@ function M.hostile_tick(pawn)
   local need = {}
   if mode == "hostile" then
     for _, x in ipairs(live) do
-      local r = x.e.kind.row or (not x.e.kind.custom and x.e.kind.alias)
+      local r = x.e.row or x.e.kind.row or (not x.e.kind.custom and x.e.kind.alias)
       if r then need[r] = true end
     end
   end
@@ -2520,6 +2631,10 @@ function M.forget()
     if ctx.bosses and ctx.bosses.unkeep_despawn then pcall(ctx.bosses.unkeep_despawn, angelKept, "level reloaded") end
     angelKept = nil
   end
+  for row in pairs(corpseKept) do
+    if ctx.bosses and ctx.bosses.unkeep_despawn then pcall(ctx.bosses.unkeep_despawn, row, "level reloaded") end
+  end
+  corpseKept, corpseRetry = {}, {}
   angelRetry = 0
   -- (after death's swings, attacks and tree nodes were the old level's, by address: a swing still on would be given back
   -- to a freed mesh, IsValid reading it, once a new enemy took its address. Dropped without touching them; the trees
