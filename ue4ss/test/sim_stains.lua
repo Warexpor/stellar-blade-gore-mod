@@ -37,8 +37,8 @@ local function clean()
   E.s.hp, E.s.mode, E.s.stance = 1, 1, "Idle"
   S.clean_all("test"); run(4)
 end
-check(close(values.BloodOffset,0) and close(values.DirtOffset,0), "native skin collection starts clean")
-check(close(pawn.BloodValue,0) and close(pawn.DirtValue,0), "Blueprint values agree with native offsets")
+check(close(values.BloodOffset,0) and values.DirtOffset == nil, "native skin collection starts clean without touching DirtOffset")
+check(close(pawn.BloodValue,0) and pawn.DirtValue == nil, "Blueprint BloodValue agrees with BloodOffset and DirtValue is untouched")
 check(c.splash.range == 1000, "default enemy splatter range increased to 10 m")
 local paints, queries = 0, 0
 F.objects["/Script/Engine.Default__KismetRenderingLibrary"] = F.obj("NoPaint", "KismetRenderingLibrary", {
@@ -66,21 +66,21 @@ run(1)
 check(close(state.blood,0), "full heal finishes clearing native blood")
 -- Repeated tiny healing steps must not be discarded by a per-frame HP threshold.
 E.s.hp = 0.9; run(0.2)
-S.add(0.5,0.3,"test"); run(1)
+S.add(0.5,"test"); run(1)
 for i=1,200 do E.s.hp = math.min(1,0.9+i*0.0005); run(0.12) end
 run(3)
-check(close(state.blood,0) and close(state.dirt,0), "small regeneration steps eventually clear blood and dirt")
+check(close(state.blood,0), "small regeneration steps eventually clear blood")
 E.s.hp=0.99998; run(0.2)
-S.add(0.4,0,"tiny regeneration"); run(1)
+S.add(0.4,"tiny regeneration"); run(1)
 for i=1,200 do E.s.hp=math.min(1,0.99998+i*0.0000001); run(0.12) end
 E.s.hp=1; run(2)
 check(close(state.blood,0), "sub-threshold regeneration accumulates and reaching full HP always clears blood")
-S.add(0.8,0.6,"water test"); run(2)
-local wetB,wetD = state.blood,state.dirt
+S.add(0.8,"water test"); run(2)
+local wetB = state.blood
 E.s.mode = 4; run(0.2)
-check(state.blood > 0 and state.blood < wetB and state.dirt > 0 and state.dirt < wetD, "water clears both gradually")
+check(state.blood > 0 and state.blood < wetB, "water clears blood gradually")
 run(4)
-check(close(state.blood,0) and close(state.dirt,0), "swimming washes both layers completely clean")
+check(close(state.blood,0), "swimming washes blood completely clean")
 check(paints==0 and queries==0 and materialCalls==0, "native layer only: no masks, wound queries, outfit paint or material replacements, even with old options saved")
 G.skin_query, E.mesh.CreateDynamicMaterialInstance = skin_query, create
 E.s.mode = 1
@@ -124,20 +124,9 @@ local observed=0; for _ in pairs(state.others) do observed=observed+1 end
 check(observed==20, "crowded scene: all nearby enemies eventually observed")
 T.ctx.live_chars, T.ctx.char_at = chars, char_at
 clean()
--- Dirt uses the game's own layer, without changing any outfit materials.
-E.s.mode = 3; E.s.falling = true; run(0.2)
-E.s.mode = 1; E.s.falling = false; run(0.2)
-check(state.goalD > 0 and state.dirt > 0, "hard landing adds native dirt")
-local d = state.goalD
-E.s.stance = "Down"; run(0.2)
-check(state.goalD > d, "knockdown adds dirt")
-run(0.4); d = state.goalD
-run(0.5)
-check(close(state.goalD,d), "one knockdown is not reapplied every tick")
-clean()
 -- No HP lost: a cut/smash must never flash the global skin blood, even when legacy bodyBlood is explicitly on.
 T.ctx.tune.gore.blood = true
-S.add(0.2,0,"preexisting blood"); run(1)
+S.add(0.2,"preexisting blood"); run(1)
 local stable = state.blood
 for _, smash in ipairs({false,true}) do
   for _, bone in ipairs({"Bip001-L-UpperArm","Bip001-Head","Bip001-Spine1"}) do
@@ -164,48 +153,48 @@ run(0.2)
 check(G.blood_restore==nil and close(values.BloodOffset,stable), "stale reload blood restore cannot overwrite native stains")
 T.ctx.tune.gore.blood = false
 clean()
-S.add(0.5,0.5,"rest"); run(1)
+S.add(0.5,"rest"); run(1)
 local rest = T.ctx.rest_seq
 T.ctx.rest_seq = function() return true end
 E.s.mode=0; run(2)
-check(close(state.blood,0) and close(state.dirt,0), "camp rest clears both layers")
+check(close(state.blood,0), "camp rest clears blood")
 T.ctx.rest_seq=rest
 E.s.mode=1
--- Water also washes a dead body, without re-adding floor dirt under water.
-S.add(0.6,0.6,"dead water"); run(1)
+-- Water also washes a dead body.
+S.add(0.6,"dead water"); run(1)
 E.s.mode=4; run(5,true)
-check(close(state.blood,0) and close(state.dirt,0), "underwater dead body washes clean without new floor dirt")
+check(close(state.blood,0), "underwater dead body washes clean")
 -- A collection can be unloaded and reloaded without a new pawn; never reuse its old Lua wrapper.
 E.s.mode=1
 local oldCollection = F.objects["/Game/Art/FX/MPC/MPC_PCDirtyOffset.MPC_PCDirtyOffset"]
 local newCollection = F.obj("SkinCollectionReloaded", "MaterialParameterCollection")
 rawset(oldCollection, "__freed", true)
 F.objects["/Game/Art/FX/MPC/MPC_PCDirtyOffset.MPC_PCDirtyOffset"] = newCollection
-S.add(0.2, 0, "collection reload"); run(0.3)
+S.add(0.2, "collection reload"); run(0.3)
 check(lastCollection == newCollection, "material collection is reacquired after unload with the same pawn")
--- A failed native write must be retried even if the Blueprint values already match.
+-- A failed native write must be retried even if the Blueprint value already matches.
 local kml = F.objects["/Script/Engine.Default__KismetMaterialLibrary"]
 local realWrite = kml.SetScalarParameterValue
 local failWrites = true
 rawset(kml, "SetScalarParameterValue", function(self, world, collection, name, value)
-  if failWrites and tostring(name) == "DirtOffset" then error("simulated collection write failure") end
+  if failWrites and tostring(name) == "BloodOffset" then error("simulated collection write failure") end
   return realWrite(self, world, collection, name, value)
 end)
-S.add(0, 0.3, "failed write"); run(1)
-check(state.writtenD == nil and values.DirtOffset ~= state.dirt, "failed collection write remains pending")
+S.add(0.3, "failed write"); run(1)
+check(state.writtenB == nil and not close(values.BloodOffset, state.blood), "failed collection write remains pending")
 failWrites = false; run(1.2)
-check(close(values.DirtOffset, state.dirt), "collection write retries after recovery")
+check(close(values.BloodOffset, state.blood), "collection write retries after recovery")
 -- Toggle off retries a partial restore, then releases ownership.
 failWrites = true
 c.enabled=false; run(0.2)
-check(state.active and values.DirtOffset > 0, "failed off transition retains cleanup work")
+check(state.active and values.BloodOffset > 0, "failed off transition retains cleanup work")
 failWrites = false; run(1.2)
-check(not state.active and close(values.BloodOffset,0) and close(values.DirtOffset,0), "off transition retries both offsets")
+check(not state.active and close(values.BloodOffset,0), "off transition retries BloodOffset")
 rawset(kml, "SetScalarParameterValue", realWrite)
 -- Once off, it leaves the game's own values alone.
-values.BloodOffset,values.DirtOffset=0.19,0.21
+values.BloodOffset=0.19
 run(1)
-check(values.BloodOffset==0.19 and values.DirtOffset==0.21, "feature off leaves native values alone")
+check(values.BloodOffset==0.19 and values.DirtOffset == nil, "feature off leaves native values alone and never touches DirtOffset")
 T.ctx.tune.gore.enabled = false
 c.enabled = true
 S.test_blood(); run(0.6)
@@ -219,7 +208,7 @@ T.ctx.glass.forget()
 S.forget()
 pawn=E.make(F)
 S.tick(pawn,E.mesh,false)
-check(state.blood==0 and state.dirt==0, "new pawn/world starts clean")
+check(state.blood==0 and S.test_dirt == nil, "new pawn/world starts clean and dead dirt entry points are removed")
 
 -- Exposed outfit skin material (MA_Skin_EVE with isPcChar = 0) gets blood gate + bloodTile mask, restored on off.
 local maSkin = F.obj("MA_Skin_EVE", "Material")
@@ -247,7 +236,7 @@ check(midScalars.isPcChar == 1.0, "exposed skin blood gate isPcChar enabled")
 check(midTexs.BloodMask == bloodTileTex and midScalars.BloodTile == 8.0, "exposed skin BloodMask set to bloodTile with BloodTile 8")
 c.enabled = false
 run(0.2)
-check(mats[1] == skinMat, "turning Blood and Dirt off restores original skin material")
+check(mats[1] == skinMat, "turning Bloodstains off restores original skin material")
 check(#F.errors==0, "no errors or reads of freed world objects")
 for _,e in ipairs(F.errors) do F.say("FAIL "..e); fails=fails+1 end
 F.say(fails==0 and "PASS" or "FAIL")

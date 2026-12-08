@@ -29,6 +29,12 @@ check(sw.blunt_of({attacker='CH_M_NA_11_TypeC_Blueprint_C_1',wbone='Bip001-R-Han
   'typeC hand thrusts stab, never smash')
 check(sw.blunt_of({attacker='CH_M_NA_11_TypeC_Blueprint_C_1',wbone='Bip001-R-Hand',dir={X=0,Y=0,Z=-1}})==false,
   'a steep-down monster stab still cuts, never a stomp smash')
+tune={gore={enabled=true,smash={enabled=true,sharp={'spear'},blunt={},species={['CH_M_NA_55']='spear',['CH_M_NA_56']='spear'}}}}
+swing={who='CH_M_NA_56_Blueprint_C_2147480885',weapons={}}
+check(sw.blunt_of({attacker='CH_M_NA_56_Blueprint_C_2147480885',wbone='Bip001-R-Hand'})==false,
+  'Elder Naytiba phase 2 blade/spear swings cut without a weapon mesh')
+check(sw.blunt_of({attacker='CH_M_NA_55_Blueprint_C_1',wbone='Bip001-R-Hand',dir={X=0,Y=0,Z=-1}})==false,
+  'Elder Naytiba phase 1 steep-down swings cut, never smash as a stomp')
 check(sw.blunt_of({attacker='CH_M_NA_16_Blueprint_C_1',wbone='Bip001-R-Hand'})==true,
   'other bare hands still smash')
 tune={gore={enabled=true,smash={enabled=true,sharp={'hair','marionette'},blunt={},species={['CH_M_NA_26']='marionette'}}}}

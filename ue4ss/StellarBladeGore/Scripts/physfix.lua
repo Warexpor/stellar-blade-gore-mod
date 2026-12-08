@@ -524,7 +524,7 @@ local ENDS = { ["Bip001-Head"] = "head", ["Bip001-L-Hand"] = "hands", ["Bip001-R
 local function steady(pa)
   local g = cfg()
   local pos, vel = g.positionIterations or 16, g.velocityIterations or 4
-  local damp = g.endsAngularDamping or { head = 2.0, hands = 3.0, feet = 3.0 }
+  local damp = g.endsAngularDamping or { head = 3.0, hands = 10.0, feet = 6.0 }
   local n, e = 0, 0
   for _, bs in ipairs(bodies_of(pa)) do
     if try(function()

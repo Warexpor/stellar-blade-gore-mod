@@ -86,6 +86,8 @@ touch "$NEW/enabled.txt"
 rm -rf "$MODS/SBSlice"
 mkdir -p "$MODS/SBSlice/dlls"
 cp "$CACHE/sbslice/main.dll" "$MODS/SBSlice/dlls/main.dll"
+# 0.9.0 procedural anatomy atlas (commented out for 0.8.2):
+# [[ -f $ROOT/native/sbslice/anatomy_vol.bin ]] && cp "$ROOT/native/sbslice/anatomy_vol.bin" "$MODS/SBSlice/dlls/anatomy_vol.bin"
 touch "$MODS/SBSlice/enabled.txt"
 # mods.txt: ours out (enabled.txt turns them on, as the release zip does), every other mod's line kept as it is,
 # Keybinds last (UE4SS wants it there)

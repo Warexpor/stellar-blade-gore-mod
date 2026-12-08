@@ -22,6 +22,11 @@ clang --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack
   -Wall -Wextra -c spawner.c -o "$OUT/spawner.obj"
 clang --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe \
   -Wall -Wextra -c stats.c -o "$OUT/stats.obj"
+# 0.9.0 procedural anatomy & slicer objects (commented out for 0.8.2):
+# clang --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-math-errno -fno-stack-protector -fno-builtin -mno-stack-arg-probe \
+#   -Wall -Wextra -c anatomy.c -o "$OUT/anatomy.obj"
+# clang --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-math-errno -fno-stack-protector -fno-builtin -mno-stack-arg-probe \
+#   -Wall -Wextra -c proc_slice.c -o "$OUT/proc_slice.obj"
 if [[ ${MSYSTEM:-} ]]; then
   winout=$(cygpath -m "$OUT")
   MSYS2_ARG_CONV_EXCL='*' "$LLD" /dll /entry:DllMain /nodefaultlib /subsystem:windows "/out:$winout/main.dll" \

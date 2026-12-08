@@ -209,6 +209,41 @@ function M.blow(pawn, mesh, h, why, mute, noCore)
     local ok, err = pcall(d.ctx().rag.weapon_cut, mesh, wat, wn, M.blocking)
     if not ok then log("weapon cut: " .. tostring(err)) end
   end
+  --[[ 0.9.0 Unified Procedural Exact-Plane Dispatch (commented out for 0.8.2):
+  local proc_on = M.proc and M.proc.enabled() and M.proc.ready
+  local pcfg = type(cfg().procedural) == "table" and cfg().procedural or {}
+  if proc_on and pcfg.exactMesh ~= false and not h.early and not h.armsOnly then
+    local ref = (h.bone and P and P[h.bone]) and h.bone or "Bip001-Spine1"
+    local was, now = P and P[ref], P and bone_tm(mesh, ref)
+    local cur_at, cur_n, cur_dir = at, norm(n), h.dir
+    if was and now then
+      local function dirv(v) return v and qrot(now.q, qrot(qinv(was.q), v)) end
+      local function pt(v) return v and add(now.t, dirv(sub(v, was.t))) end
+      cur_at, cur_n, cur_dir = pt(cur_at), norm(dirv(cur_n)) or cur_n, dirv(cur_dir)
+    end
+    local s2 = h.second
+    if s2 and s2.n and s2.at and cfg().followUpCuts ~= false and (why == "death" or why == "after" or why == "enemy") then
+      local s2_at, s2_n = s2.at, norm(s2.n)
+      if was and now and s2_n then
+        local function dirv(v) return v and qrot(now.q, qrot(qinv(was.q), v)) end
+        local function pt(v) return v and add(now.t, dirv(sub(v, was.t))) end
+        s2_at, s2_n = pt(s2_at), norm(dirv(s2_n)) or s2_n
+      end
+      if s2_at and s2_n then
+        M.queue_gap = cfg().queueGap or 1
+        local into = d.queued()
+        into[#into + 1] = function()
+          return start(pawn, mesh, s2_at, why, "split", s2_n, { at = s2_at, n = s2_n, exact = true, proc = true }, nil, mute or (h and h.mute), noCore)
+        end
+      end
+    end
+    if cur_at and cur_n and start(pawn, mesh, cur_at, why, "split", cur_dir or cur_n,
+        { at = cur_at, n = cur_n, exact = true, proc = true }, nil, mute or (h and h.mute), noCore) then
+      log(string.format("blade (%s): %s exact procedural 3D plane at %s normal %s", why, how, v3(cur_at), vs(cur_n)))
+      return true
+    end
+  end
+  ]]
   -- a blow from above (a stomp, an overhead chop): it cuts down through her, never across her (a level waist cut from
   -- a stomp, playtest); splitDown as main.lua's split_normal
   local dn = h.dir and norm(h.dir)
@@ -560,6 +595,17 @@ function M.blow(pawn, mesh, h, why, mute, noCore)
   -- whichever way the blade went, and rolled the odds the rest (a waist cut square to her spine and nothing else,
   -- though the weapon went through her arms, playtest)
   local splits = what == "slice"
+  --[[ 0.9.0 Procedural arbitrary-angle diagonal torso split (commented out for 0.8.2):
+  if proc_splits and splits and not c.shave and axis then
+    local ad = math.abs(dot(axis, n))
+    if ad >= 0.30 and ad <= 0.90 then
+      local more = (why == "death" or why == "enemy") and queue(extras({ kind = "split" })) or ""
+      log(string.format("blade (%s): %s procedural diagonal split (slant %.0f deg)%s",
+        why, how, math.deg(math.acos(math.min(1, ad))), more))
+      return go(at, why, "split", n, { at = at, n = n, diag = true })
+    end
+  end
+  ]]
   if splits and (not lengthwise or c.shave) then
     -- (noSplit blocks only the split itself: a torso cut lands on a body already cut too)
     local body = mc.body ~= false and body_blade()
@@ -668,6 +714,19 @@ function M.blow(pawn, mesh, h, why, mute, noCore)
   elseif what == "head" then
     local more = (why == "death" or why == "enemy") and queue(extras({ kind = "head" })) or ""
     if more ~= "" then log("blade (" .. why .. "): one swing" .. more) end
+    --[[ 0.9.0 procedural skull/head split (commented out for 0.8.2):
+    if proc_on and pcfg.headSplits ~= false and pcfg.exactMesh ~= false then
+      local head_p, neck_p = bl("Bip001-Head"), bl("Bip001-Neck")
+      if head_p and neck_p then
+        local hu = norm(sub(head_p, neck_p)) or vec(0, 0, 1)
+        local above_head = dot(sub(at, head_p), hu)
+        if above_head > 1.5 or (above_head > -2.5 and math.random() < (pcfg.headSplitChance or 0.45)) then
+          local sp_at = add(head_p, scale(hu, math.max(2.0, math.min(7.0, above_head))))
+          return go(sp_at, why, "head", h.dir, nil, { headSplit = true, at = sp_at, n = n })
+        end
+      end
+    end
+    ]]
     return go(at, why, "head", h.dir)
   end
   -- down her length: through her middle, left from right, turned towards the blade at most splitYaw (split_plane;

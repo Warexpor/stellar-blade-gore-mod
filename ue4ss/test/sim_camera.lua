@@ -175,6 +175,66 @@ o = off_body()
 check(o and math.abs(o - 15) < 8, "4: back to 15 cm off her upper body (" .. tostring(o) .. ")")
 E.respawn(); F.run(20, pawn)
 
+-- 5: water/floor collision recovery: bStartPenetrating and backface hits never lock free-fly or orbit,
+-- and angled contact slides along the surface instead of freezing
+local traceMode = nil
+F.objects["/Script/Engine.Default__KismetSystemLibrary"] = F.obj("Default__KismetSystemLibrary", "KismetSystemLibrary", {
+  LineTraceSingle = function(_, _, a, b, _, _, _, _, hit)
+    if traceMode == "penetrating" then
+      hit.bStartPenetrating = true
+      hit.Location = { X = a.X, Y = a.Y, Z = a.Z }
+      hit.ImpactNormal = { X = 0, Y = 0, Z = 1 }
+      return true
+    elseif traceMode == "water_ceiling" then
+      -- a blocking plane at Z = 50 facing UP (normal +Z): moving UP from below hits the backface
+      if a.Z < 50 and b.Z >= 50 then
+        local t = (50 - a.Z) / (b.Z - a.Z)
+        hit.bStartPenetrating = false
+        hit.Location = { X = a.X + (b.X - a.X) * t, Y = a.Y + (b.Y - a.Y) * t, Z = 50 }
+        hit.ImpactNormal = { X = 0, Y = 0, Z = 1 }
+        return true
+      end
+    elseif traceMode == "floor_slide" then
+      -- a solid floor at Z = a.Z - 5 facing UP: moving forward+down should slide forward instead of locking
+      if b.Z < a.Z - 2 then
+        hit.bStartPenetrating = false
+        hit.Location = { X = a.X, Y = a.Y, Z = a.Z - 2 }
+        hit.ImpactNormal = { X = 0, Y = 0, Z = 1 }
+        return true
+      end
+    end
+    return false
+  end,
+})
+view.fov, view.d = 70, 300
+E.die(true)
+F.run(2, pawn)
+-- enter free-fly while inside a penetrating water volume: pressing E must still climb out
+traceMode = "penetrating"
+local z0 = cam.at.Z
+held = { E = true }
+rawset(ctl, "IsInputKeyDown", function(_, k) return held[k.KeyName:ToString()] == true end)
+F.run(0.5, pawn)
+held.E = false
+check(cam.at.Z > z0 + 50, string.format("5: free-fly escapes bStartPenetrating water volume (dZ=%.1f)", cam.at.Z - z0))
+-- below a water plane facing +Z: pressing E must pass up through the backface instead of locking under it
+traceMode = "water_ceiling"
+z0 = cam.at.Z
+held.E = true
+F.run(0.5, pawn)
+held.E = false
+check(cam.at.Z > z0 + 50, string.format("5: free-fly escapes through water backface (dZ=%.1f)", cam.at.Z - z0))
+-- grazing into a floor while flying forward+down: slides horizontally instead of freezing
+traceMode = "floor_slide"
+local x0 = cam.at.X
+held = { W = true, Q = true }
+F.run(0.5, pawn)
+held = {}
+check(math.abs(cam.at.X - x0) > 30, string.format("5: free-fly slides along floor instead of locking (dX=%.1f)", cam.at.X - x0))
+traceMode = nil
+rawset(ctl, "IsInputKeyDown", function() return false end)
+E.respawn(); F.run(20, pawn)
+
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end
 local te = F.find("tick error")
 if te then print("tick error in the log: " .. te) end

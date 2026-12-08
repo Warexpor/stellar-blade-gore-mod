@@ -49,7 +49,7 @@ local MASS = {
   ["Bip001-L-Clavicle"] = 1.4, ["Bip001-R-Clavicle"] = 1.4,
   ["Bip001-L-UpperArm"] = 1.7, ["Bip001-R-UpperArm"] = 1.7,
   ["Bip001-L-Forearm"] = 1.0, ["Bip001-R-Forearm"] = 1.0,
-  ["Bip001-L-Hand"] = 0.4, ["Bip001-R-Hand"] = 0.4,
+  ["Bip001-L-Hand"] = 0.6, ["Bip001-R-Hand"] = 0.6,
   ["Bip001-L-Thigh"] = 6.5, ["Bip001-R-Thigh"] = 6.5,
   ["Bip001-L-Calf"] = 2.8, ["Bip001-R-Calf"] = 2.8,
   ["Bip001-L-Foot"] = 0.8, ["Bip001-R-Foot"] = 0.8,
@@ -67,6 +67,19 @@ local TONE = {
 -- the ends of her chains: they spin at most spin.ends, like every accessory body
 local ENDS = { ["Bip001-Head"] = true, ["Bip001-L-Hand"] = true, ["Bip001-R-Hand"] = true, ["Bip001-L-Foot"] = true,
   ["Bip001-R-Foot"] = true }
+local HANDS = { ["Bip001-L-Hand"] = true, ["Bip001-R-Hand"] = true }
+local CUT_DOWN = {
+  ["Bip001-L-Clavicle"] = { "Bip001-L-UpperArm", "Bip001-L-Forearm", "Bip001-L-Hand" },
+  ["Bip001-R-Clavicle"] = { "Bip001-R-UpperArm", "Bip001-R-Forearm", "Bip001-R-Hand" },
+  ["Bip001-L-UpperArm"] = { "Bip001-L-Forearm", "Bip001-L-Hand" },
+  ["Bip001-R-UpperArm"] = { "Bip001-R-Forearm", "Bip001-R-Hand" },
+  ["Bip001-L-Forearm"] = { "Bip001-L-Hand" },
+  ["Bip001-R-Forearm"] = { "Bip001-R-Hand" },
+  ["Bip001-L-Thigh"] = { "Bip001-L-Calf", "Bip001-L-Foot" },
+  ["Bip001-R-Thigh"] = { "Bip001-R-Calf", "Bip001-R-Foot" },
+  ["Bip001-L-Calf"] = { "Bip001-L-Foot" },
+  ["Bip001-R-Calf"] = { "Bip001-R-Foot" },
+}
 -- the push along the blow, per bone, as a share of impact
 local IMPACT = {
   ["Bip001-Spine2"] = 1.0, ["Bip001-Spine1"] = 0.8, ["Bip001-Head"] = 0.6, ["Bip001-L-Clavicle"] = 0.6,
@@ -77,6 +90,7 @@ local TWIST = { "Bip001-Pelvis", "Bip001-Spine", "Bip001-Spine1", "Bip001-Spine2
 local speeds = {}       -- the capsule's last velocities while alive, newest last
 local SPEED_SAMPLES = 10 -- ~330 ms at the 33 ms tick
 local run = nil         -- the ragdoll in progress: { mesh, pac, t, masses = {bone = kg} }
+local severed, severedOn = {}, nil
 local dropped = {}      -- { comp, box, parent, socket, loc, rot }: weapons let go of
 -- her sword left with an arm cut off her alive: { copy, real }. The copy (its pose as she let go) drops and stays where
 -- it fell; the real one, the game's, stays on her hidden till every cut is undone. Dropping the real one, the game's
@@ -246,14 +260,34 @@ end
 -- engine's default 3600 deg/s by M.stop
 local SPIN_DEFAULT = 3600
 -- split: a split's half, capped at spin.splitMain / spin.splitEnds instead
+local function is_severed_part(comp, b)
+  if run and run.piece then return true end
+  if addr(comp) ~= severedOn then return false end
+  if severed[b] then return true end
+  for root, kids in pairs(CUT_DOWN) do
+    if severed[root] then
+      for _, k in ipairs(kids) do if k == b then return true end end
+    end
+  end
+  return false
+end
+local function spin_cap_for(comp, b, s, split)
+  local main, ends = s.main or 420, s.ends or 200
+  local hands = s.hands or 75
+  if split then main, ends = s.splitMain or 300, s.splitEnds or 180 end
+  if is_severed_part(comp, b) then
+    main = math.min(main, s.cutMain or 220)
+    ends = math.min(ends, s.cutEnds or 75)
+  end
+  if HANDS[b] then return math.min(ends, hands) end
+  return (MASS[b] and not ENDS[b]) and main or ends
+end
 local function cap_spin(comp, g, max, split, only)
   local s = g.spin or {}
   if s.enabled == false then return "" end
   local n = 0
-  local main, ends = s.main or 720, s.ends or 360
-  if split then main, ends = s.splitMain or 360, s.splitEnds or 240 end
   for _, b in ipairs(only or bodies(comp)) do
-    local w = max or ((MASS[b] and not ENDS[b]) and main or ends)
+    local w = max or spin_cap_for(comp, b, s, split)
     if try(function() comp:SetPhysicsMaxAngularVelocityInDegrees(w, false, FN[b]); return true end) then n = n + 1 end
   end
   return string.format(", spin capped on %d bodies", n)
@@ -281,7 +315,7 @@ end
 -- bones gore cut through (limbs, the split's spine break), on the mesh at severedOn: their joints come apart on
 -- purpose, so the probe leaves out every joint whose chain up to its anchor crosses one. Kept across M.start (a
 -- piece cut while she stands, then her death ragdoll) until another mesh starts
-local severed, severedOn = {}, nil
+-- joints gore broke on her mesh (active.broken): left out of the stretch probe, and their chains get tighter spin caps
 -- the bodies a cut took off fly on their own
 local function on_her(comp, b)
   for r in pairs(severed) do
@@ -1824,16 +1858,14 @@ local function clamp_flung(comp, s, ci)
 end
 local function clamp_spin()
   local s = cfg().spin or {}
-  if s.enabled == false or s.clamp == false or run.asleep or run.held then return end
+  if s.enabled == false or s.clamp == false or (run.asleep and not run.awake) or run.held then return end
   local comps = { run.mesh }
   for _, c in ipairs(extra) do comps[#comps + 1] = c end
-  local main, ends = s.main or 720, s.ends or 360
-  if run.split then main, ends = s.splitMain or 360, s.splitEnds or 240 end
   for i, comp in ipairs(comps) do
     if valid(comp) then
       clamp_flung(comp, s, i)
       for b in pairs(MASS) do
-        local cap = ENDS[b] and ends or main
+        local cap = spin_cap_for(comp, b, s, run.split)
         local w = live(comp, b) and try(function() local x = comp:GetPhysicsAngularVelocityInDegrees(FN[b]); return vec(x.X, x.Y, x.Z) end)
         local l = w and len(w)
         if l and l > cap then
@@ -1937,24 +1969,44 @@ local function settle(dt)
     drift = math.huge
   end
   if run.asleep then
-    -- (kept awake for her last movements: asleep once they are over)
+    -- (kept awake for her last movements: stopped and asleep once they are over)
     if run.awake and not moving() then
       run.awake = nil
       local n = 0
-      for _, c in ipairs(comps) do if valid(c) then n = n + sleep(c) end end
+      for _, c in ipairs(comps) do
+        if valid(c) then
+          stop_all(c)
+          if not run.piece then try(function() c:PutAllRigidBodiesToSleep() end) end
+          n = n + sleep(c)
+        end
+      end
       log(string.format("her last movements are over: %d bodies asleep at %.1f s", n, run.t))
     end
     if top > (st.wake or 60) then
       run.asleep, run.still = false, 0
       log(string.format("woken (%.0f cm/s, %s)", top, tostring(which)))
     end
-    -- asleep with nothing to move her, but something still creeping: stop it (a body the sleep never took,
-    -- jittering under its drives on the floor). Deliberate moves are faster, and convulse/struggle motion keeps
-    -- her awake anyway, so this never touches a movement of hers
-    if not run.awake and top > 0 and top < (st.zero or 3) then
-      for _, c in ipairs(comps) do if valid(c) then stop_all(c) end end
-      if not run.zeroSaid then run.zeroSaid = true
-        log(string.format("still: slow bodies (%.0f cm/s) stopped at %.1f s", top, run.t)) end
+    -- asleep with nothing to move her, but any body still creeping or shivering/spinning in place:
+    -- zero velocities AND put back to sleep so contact/joint impulses cannot keep the corpse trembling forever
+    if not run.awake then
+      local topRot = 0
+      for _, c in ipairs(comps) do
+        if valid(c) then
+          local w = turning(c)
+          if w > topRot then topRot = w end
+        end
+      end
+      if top > 0 or topRot > 0.5 then
+        for _, c in ipairs(comps) do
+          if valid(c) then
+            stop_all(c)
+            if not run.piece then try(function() c:PutAllRigidBodiesToSleep() end) end
+            sleep(c)
+          end
+        end
+        if not run.zeroSaid then run.zeroSaid = true
+          log(string.format("still: slow bodies (%.0f cm/s, %.0f deg/s) stopped at %.1f s", top, topRot, run.t)) end
+      end
     end
     return
   end
@@ -2040,10 +2092,11 @@ local function settle(dt)
   run.awake = moving() or nil
   for _, c in ipairs(comps) do
     if valid(c) then
+      stop_all(c)
       if run.awake then
-        stop_all(c)
         n = n + #bodies(c)
       else
+        if not run.piece then try(function() c:PutAllRigidBodiesToSleep() end) end
         n = n + sleep(c)
       end
     end
@@ -2415,8 +2468,12 @@ function M.on_cut(mesh, bone, alive)
     run.asleep, run.settled, run.awake, run.still = false, nil, nil, 0
     log("woken for a cut (" .. b .. ")")
   end
+  local chain = { b }
+  for _, k in ipairs(CUT_DOWN[b] or {}) do chain[#chain + 1] = k end
+  if valid(mesh) then cap_spin(mesh, cfg(), nil, run and run.split, chain) end
   if not (run and valid(run.pac)) then return end
-  drive(run.pac, bone, 0, cfg().tone or {})
+  local tone = cfg().tone or {}
+  for _, k in ipairs(chain) do drive(run.pac, k, 0, tone) end
 end
 
 -- restart: the ragdoll starts again in the same death, her weapons stay as the blow left them

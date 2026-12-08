@@ -194,6 +194,8 @@ function dface.start(pawn, mesh, why, hold)
   for _, c in ipairs(others) do faces[#faces + 1] = c end
   dface.on = { face = face, faces = faces, list = list, set = set, has = has, extra = {}, t0 = os.clock(), fade = math.max(df.fade or 0.5, 0.01),
     till = hold and os.clock() + hold, mouth = df.mouthMax or {} }
+  local live = dface.live
+  dface.snap = (live and os.clock() - live.at < 4) and live or nil
   local more = {}
   for i = 2, #faces do more[#more + 1] = name(faces[i]) .. " (" .. name(try(function() return faces[i].SkeletalMesh end)) .. ")" end
   log(string.format("face (%s): %s, holding %d of her %d morph targets on %s%s: %s", why,
@@ -202,6 +204,15 @@ function dface.start(pawn, mesh, why, hold)
 end
 -- every tick: the weights again (the game resets the morph targets it drives, and the fade)
 function dface.tick()
+  local h = dface.hold
+  if h then
+    local clock = os.clock()
+    if clock >= h.till then dface.hold = nil
+    elseif clock >= h.next then
+      h.next = clock + 0.5
+      dface.put_face(h.faces, h.vals)
+    end
+  end
   local f = dface.on
   if not f then return end
   -- Every other poll: the weights ease on wall-clock curves over half a second or more, so a 66 ms step is
@@ -240,9 +251,65 @@ function dface.tick()
     end
   end
 end
-function dface.stop()
+-- Snapshot living expression morph targets (ARKit/JALI names only, leaving custom CNS head shape keys untouched)
+-- so recovery can clear any game-written death facial curves that stick after revive.
+local FACE_WORDS = { "Lid", "lid", "eye", "Eye", "Brow", "brow", "Lip", "lip", "Jaw", "jaw", "mouth", "Mouth",
+  "cheek", "Cheek", "nose", "Nose", "grimace", "sneer", "smile", "frown", "pout", "wrinkle", "tongue", "Tongue", "dimple" }
+local function is_face_morph(nm)
+  for _, w in ipairs(FACE_WORDS) do if nm:find(w, 1, true) then return true end end
+  return false
+end
+function dface.observe(pawn, mesh)
+  if dface.on then return end
+  local now = os.clock()
+  if now - (dface.obsAt or -100) < 1.0 then return end
+  dface.obsAt = now
+  local gm = get_gore()
+  local face = (gm and gm.face_of and gm.face_of(pawn, mesh)) or mesh
+  if not valid(face) then return end
+  local faces = { face }
+  for _, c in ipairs(dface.others(pawn, face, false)) do faces[#faces + 1] = c end
+  local vals, n = {}, 0
+  for _, c in ipairs(faces) do
+    local set = dface.names(c)
+    for nm in pairs(set) do
+      if is_face_morph(nm) then
+        local w = try(function() return c:GetMorphTarget(FName(nm)) end)
+        if type(w) == "number" then vals[nm] = w; n = n + 1 end
+      end
+    end
+  end
+  if n > 0 then dface.live = { faces = faces, vals = vals, at = now, n = n } end
+end
+function dface.put_face(faces, vals)
+  local n = 0
+  for _, c in ipairs(faces) do
+    if valid(c) then
+      for nm, v in pairs(vals) do
+        local w = try(function() return c:GetMorphTarget(FName(nm)) end)
+        if type(w) == "number" and math.abs(w - v) > 0.002 then
+          if try(function() c:SetMorphTarget(FName(nm), v, false); return true end) then n = n + 1 end
+        end
+      end
+    end
+  end
+  return n
+end
+function dface.face_back()
+  local s = dface.snap
+  dface.snap = nil
+  if not s then return 0 end
+  local n = dface.put_face(s.faces, s.vals)
+  if n > 0 then
+    log(string.format("face: the death's expression put back as she lived (%d morph targets were still set)", n))
+    dface.hold = { faces = s.faces, vals = s.vals, next = os.clock() + 0.5, till = os.clock() + 2.5 }
+  end
+  return n
+end
+function dface.stop(restore)
   local f = dface.on
   dface.on = nil
+  if restore then pcall(dface.face_back) end
   if not (f and valid(f.face)) then return end
   for _, y in ipairs(f.faces) do
     if valid(y) then

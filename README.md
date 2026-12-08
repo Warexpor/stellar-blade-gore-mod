@@ -2,7 +2,7 @@
 
 When Eve dies she goes limp as a real ragdoll, bleeds, and the killing blow can take an arm, a leg or her head off, or cut her in half. Generic humanoid enemies you kill get the same cuts, and blunt killing blows can smash parts instead of cutting them.
 
-Release **0.8.1**. See the [changelog](CHANGELOG.md).
+Release **0.8.2**. See the [changelog](CHANGELOG.md).
 
 <!-- install -->
 ## Install
@@ -11,14 +11,14 @@ You need the game on Steam (Windows, Linux or Steam Deck) and nothing else. **Th
 
 1. **UE4SS** (skip if another mod already had you install it). Download `UE4SS_v3.1.0-6.zip` from [Chrisr0/RE-UE4SS](https://github.com/Chrisr0/RE-UE4SS/releases/tag/3.1.0-6), the Stellar Blade build (the regular UE4SS won't work). The Nexus "SB UE4SS" build ([mod 2952](https://www.nexusmods.com/stellarblade/mods/2952), 1.3) works too. Open it, go into its `UE4SS_v3.1.0-6` folder, and copy `dwmapi.dll` and the `ue4ss` folder into `StellarBlade/SB/Binaries/Win64/`, next to `SB-Win64-Shipping.exe`.
    **Check the signature even if UE4SS was already installed:** in `SB/Binaries/Win64/ue4ss/UE4SS_Signatures`, rename `FText_Constructor.lua` to `dFText_Constructor.lua` if present. The linked UE4SS archive enables it, and it can close the game at startup. If `dFText_Constructor.lua` already exists, move the enabled file to a backup outside this directory instead of overwriting it. Other UE4SS mods may depend on this signature; check their instructions if they stop working.
-2. **This mod.** Extract `StellarBladeGore-0.8.1.zip` straight into the game folder, merging folders when asked. Its `SB` folder lands on the game's `SB`, and it adds:
+2. **This mod.** Extract `StellarBladeGore-0.8.2.zip` straight into the game folder, merging folders when asked. Its `SB` folder lands on the game's `SB`, and it adds:
    - `SB/Content/Paks/~mods/ZZ_StellarBladeGore_P.pak`, `.ucas`, `.utoc`: the ragdoll death and her death voice;
    - `SB/Content/Paks/~mods/ZZ_StellarBladeGore_Face_P.pak`, `.ucas`, `.utoc`: her death face (delete it with Customized Ragdoll or Proper Death Expression installed, below);
    - `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore`: the script;
    - `SB/Binaries/Win64/ue4ss/Mods/SBSlice`: its native helper, which makes the cuts and fixes every outfit's ragdoll physics as she puts it on.
 3. **Linux / Steam Deck only:** in Steam, Stellar Blade > Properties > Launch Options, put `WINEDLLOVERRIDES="dwmapi=n,b" %command%`. (Without it Proton ignores UE4SS.) **On Windows leave Launch Options empty**: that line is for Proton and Windows can't run it.
 
-Start the game and die. To check it loaded, open `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore/stellarbladegore.log`. It starts with `Stellar Blade Gore Mod 0.8.1` and a few seconds later says `sbslice.dll ready`. Each start moves the previous session to `stellarbladegore.log.old`.
+Start the game and die. To check it loaded, open `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore/stellarbladegore.log`. It starts with `Stellar Blade Gore Mod 0.8.2` and a few seconds later says `sbslice.dll ready`. Each start moves the previous session to `stellarbladegore.log.old`.
 
 **It doesn't work?**
 - Game closes at startup: check the FText signature in step 1; `UE4SS.log` may end with `Crashed calling FText constructor`.
@@ -45,7 +45,7 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | Setting | Default | What it does |
 |---|---|---|
 | `gore.enabled` | `true` | Cuts and their blood effects. |
-| `gore.uncutPool` | `false` | Blood Pool With Cuts Off in F3 → Blood and Dirt. A ground pool grows under Eve's intact death ragdoll with Cuts and Blood off. |
+| `gore.uncutPool` | `false` | Blood Pool With Cuts Off in F3 → Blood. A ground pool grows under Eve's intact death ragdoll with Cuts and Blood off. |
 | `gore.death` | 42 / 25 / 15 / 18 | Odds of a limb, a beheading, a cut across her body (under the bust, leaning a little at random) or a split down the middle (running a little diagonally), when the blow doesn't decide. All split (`0` for the rest) splits every death; otherwise a blade seen decides first (`bladeFollow`). F3 → Gore → Apply Balanced Cut Preset enables all four cut types and mixes smash targets. |
 | `gore.noSplits` | `true` | `true`: she is never split top to bottom, by any blow, roll or hit after her death (No Vertical Splits in the menu); a blade down her length becomes a beheading or waist cut according to where it struck (with normal follow-up cuts), and the split share of `gore.death` goes to the others. |
 | `gore.death.moreLimbs` | 0.35 | Chance a rolled limb cut takes the next nearest limb too, and a third at the same chance again. |
@@ -79,13 +79,12 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | `gore.headRagdollChance` | `0.6` | With `headRagdoll` off, the chance a beheading during her animated fall ragdolls her (the rest play the fall on headless). |
 | `gore.armsOverSplit` | `0.6` | When a split's blade crossed both her arms, the chance it takes both arms instead of splitting her. |
 | `active.push` | `1.0` | How hard the killing blow throws her body, times the default (`0`: no push of the mod's). |
-| `stains.enabled` | `false` | Experimental, F3 → Blood and Dirt. Enables native skin-layer blood and dirt independently of cuts, including Add Blood and Clean Her. Works best on the Skin Suit and exposed skin on supported outfits. |
+| `stains.enabled` | `false` | Experimental, F3 → Blood. Enables native skin-layer blood independently of cuts, including Add Blood and Clean Her. Works best on the Skin Suit and exposed skin on supported outfits. |
 | `gore.deathFluid.enabled` | `false` | Incontinence After Death adds a translucent seep and puddle under her hips once she settles. Seep Duration defaults to 1.5 seconds. Set it to 0 for the puddle alone. |
 | `gore.deathFluid.lactation.enabled` | `false` | Lactation After Death adds a separate pale seep and puddle under her chest once she settles. Both fluid effects clear on recovery. |
 | `stains.splash.enabled` | `true` | Nearby enemy hits/cuts add blood to her skin; `stains.splash.range` is 1000 cm (10 m), with less blood at greater distance. |
-| `stains.dirt.enabled` | `true` | Hard landings, knockdowns and lying dead gradually dirty her skin. |
-| `stains.heal.enabled` | `true` | Healing a share of missing HP gradually removes that share of blood and dirt. Healing to full clears both. |
-| `stains.wash.enabled` | `true` | Swimming gradually washes blood and dirt off completely. |
+| `stains.heal.enabled` | `true` | Healing a share of missing HP gradually removes that share of blood. Healing to full clears it. |
+| `stains.wash.enabled` | `true` | Swimming gradually washes blood off completely. |
 | `stains.rest` | `true` | Camp rest cleans her skin; a new life starts clean. |
 | `stains.fade` | `0` | Minutes to fade without healing or water (`0`: never). |
 | `convulse.enabled` | `true` | After death her face moves for a while with quiet breaths and moans. Beheading or a head smash leaves silent torso and leg spasms when Death Struggle is on. Enable `convulse.body` (F3 → Death → Body Convulsions) to add full-body spasms to any ragdoll death. |
@@ -150,7 +149,7 @@ Every other knob is in `tune.lua` next to it. `settings.lua` wins over it.
 - **Proper Death Expression** by blabmice is built in (`ZZ_StellarBladeGore_Face_P`), credited below. To install it anyway, delete `ZZ_StellarBladeGore_Face_P.*` from `Paks/~mods`: two paks with the same asset keep the game loading forever.
 - **Alternative Death Animations** by boogibogie works alongside: its stand, down and explosion deaths play, and her ragdoll, cuts and death face come on top.
 - **[Customized Ragdoll](https://www.nexusmods.com/stellarblade/mods/3884)**: set `customizedRagdoll = true` in settings.lua (no longer in the F3 menu). Its death camera follows her, and the death screen comes up at once but invisible, F / R working; this mod's ragdoll, cuts, struggle and face as ever. Its own ragdoll physics (and its `[` `]` `\` keys) stay off: they would undo the cuts. **Delete `ZZ_StellarBladeGore_Face_P.pak`, `.ucas` and `.utoc` from `Paks/~mods`**: its `death_expression_p` carries a death face of its own (and its camera, so keep that one), and with both the game loads forever (reported). Its face plays then. It ships the same `death_anim_p` pak name as Alternative Death Animations, so one replaces the other. Off, its ragdoll swaps her physics asset at her death and fights this mod's.
-- **Ultra Violence** (blood on Eve and her outfit) has been used alongside this mod: its outfit and face blood, drawn on a see-through copy of her mesh, is cut with her, and its blood comes off her when she respawns after a death (on its own it would stay). Both need the same UE4SS 3.1.0 (Git SHA `d3d1004`, the one this mod installs). Blood and Dirt (experimental, off by default in F3) uses the native skin layer; Ultra Violence can add its own outfit/face blood separately. A crash while attacking with both enabled has been reported and is not yet explained; turn Blood and Dirt off if it occurs and share the logs.
+- **Ultra Violence** (blood on Eve and her outfit) has been used alongside this mod: its outfit and face blood, drawn on a see-through copy of her mesh, is cut with her, and its blood comes off her when she respawns after a death (on its own it would stay). Both need the same UE4SS 3.1.0 (Git SHA `d3d1004`, the one this mod installs). Bloodstains (experimental, off by default in F3) uses the native skin layer; Ultra Violence can add its own outfit/face blood separately. A crash while attacking with both enabled has been reported and is not yet explained; turn Bloodstains off if it occurs and share the logs.
 - **[ESE](https://www.nexusmods.com/stellarblade/mods/672)** (Shield and Destroyed) works alongside, in any load order: a part cut off her stays off when it puts her in another suit as her shield breaks or she dies.
 - **UUEPBS** (the body slider) works alongside: her sliders stay on through her deaths and cuts (before the next release, her deaths froze where she was cut).
 - **[Stellar Blade Play As](https://github.com/Warexpor/stellar-blade-play-as)** (play as Tachy, Raven or Scarlet, a mod of its own) works alongside: the cuts, struggle and dead face are hers as they are Eve's, and her death cry and moans are that character's own.
@@ -228,6 +227,7 @@ How it all works: [docs/TECHNICAL.md](docs/TECHNICAL.md). See [docs/TESTING.md](
 
 ## Credits
 
+- Anatomical 3D volume atlas data: **BodyParts3D** © The Database Center for Life Science (DBCLS), licensed under CC BY-SA 2.1 Japan / CC BY 4.0.
 - Death face: [Proper Death Expression](https://www.nexusmods.com/stellarblade/mods/2716) by **blabmice**, used with credit as its permissions allow (`third_party/proper-death-expression`).
 - [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) and its [Stellar Blade build](https://github.com/Chrisr0/RE-UE4SS).
 - Build tools: [retoc](https://github.com/trumank/retoc), [UAssetAPI](https://github.com/atenfyr/UAssetAPI) and the [SB header dump](https://github.com/a5tronomy/SB).

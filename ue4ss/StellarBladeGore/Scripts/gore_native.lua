@@ -158,6 +158,8 @@ local function native_tick()
     -- every outfit keeps its LOD0 CPU copy (the DLL's NeedCPUData patch): physfix stops warning about the flag
     ctx.cpu_forced = ok:find("cpu copy LOD0 on", 1, true) ~= nil
     setup_reply()
+    -- 0.9.0 procedural init (commented out for 0.8.2):
+    -- if M.proc and M.proc.init then M.proc.init() end
     -- a reloaded script forgets its cuts, the DLL doesn't: put back anything a previous run left collapsed
     log("sbslice.dll ready: " .. ok .. ", leftovers: " .. command("r"))
   elseif file_exists(ERR) then

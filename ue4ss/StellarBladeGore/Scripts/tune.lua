@@ -139,6 +139,18 @@ return {
     noSplits = true,           -- vertical splits off altogether: no blow, roll or after-death hit splits her down her
                                --   length; lengthwise hits choose a neck or waist cut, the odds' split share goes to the others
                                --   (the F11 / F5 test keys still split)
+    --[[ 0.9.0 experimental procedural anatomy & slicer (commented out for 0.8.2):
+    procedural = {             -- 0.9.0 experimental procedural exact-plane slicer & BodyParts3D 3D anatomical cross-sections
+      enabled = false,         --   false by default (toggle in F3 -> Gore or settings.lua)
+      style = "organic",       --   "organic" (realistic human organs/bones/muscles), "androeidos" (dark-alloy biomech), "simple"
+      resolution = 256,        --   cross-section PBR texture size: 256, 384 or 512
+      exactMesh = true,        --   use exact-plane triangle clipping for head splits, diagonal splits & enemy splits
+      headSplits = true,       --   unlock horizontal, diagonal and sagittal skull/face/hair splits
+      headSplitChance = 0.45,  --   share of head-level deaths/blows that split the skull instead of a neck beheading
+      diagonalSplits = true,   --   unlock arbitrary-angle diagonal and vertical body splits across Eve and enemies
+      humanoidAnatomy = "auto",--   "auto" (Eve/Tachy/Raven/Angels/Warmaidens get anatomy; Naytibas keep flesh caps), "all", "none"
+    },
+    ]]
     deathSplit = true,         -- a blade down her length at death splits her (false: the limbs it crosses come off
                                --   instead, else the odds above; F11 and F5 still split)
     armsOverSplit = 0.6,       -- share of splits (rolled, or a blade down her length) whose blade crossed both arms
@@ -168,7 +180,8 @@ return {
     queueGap = 1,              -- frames between one cut of a swing and the next (the engine catches up in between)
     stageBudgetMs = 8,         -- ms of a cut's caps, stubs and opening run in one frame: the next stage goes on in the
                                --   same frame while the ones so far took under half of it (0: a stage a frame)
-    sliceTilt = 45,            -- a limb cut along a blade leans with it at most this many degrees off square
+    sliceTilt = 22,            -- a limb cut along a blade leans with it at most this many degrees off square
+                               --   (steeper 35-45 deg planes slash lengthwise down thighs/skirts and stretch 40+ cm)
     bodyTilt = 15,             -- a cut across her body (under her bust) leans at most this many degrees off square to
                                --   her spine, whatever the blade or blow did: more ran through a breast
     bodyLeanSide = 20,         -- a waist cut with no blade angle (rolled) leans at random up to this many degrees to
@@ -444,6 +457,9 @@ return {
         ["CH_M_NA_09"] = "claw", -- the Hydra's lunging bites read as bare hands (no weapon mesh in the weapon
                                  --   slots): they stab, never smash (playtest: a hand-kill torso smash)
         ["CH_M_NA_11"] = "claw", -- the TypeC humanoid's hand thrusts read the same way: stabs, not fists
+        ["CH_M_NA_55"] = "spear", -- Elder Naytiba phase 1: conjured spear/blade reads as bare hands (no weapon mesh)
+        ["CH_M_NA_56"] = "spear", -- Elder Naytiba phase 2: spear/blade swings read as bare hands (no weapon mesh),
+                                  --   so cutting hits smashed instead of slicing (playtest)
       },
     },
     afterHits = {              -- enemy weapon swings cut her again; reported projectile hits can smash her again
@@ -569,7 +585,7 @@ return {
     sounds = true,             -- the game's own gore sounds on cuts and splits
     soundVolume = 1.0,
     tilt = 0.25,               -- random tilt of the cut plane
-    blowTilt = 35,             -- death cuts lean towards the killing blow's direction, at most this many degrees
+    blowTilt = 22,             -- death cuts lean towards the killing blow's direction, at most this many degrees
                                -- off square (0 = always square to the limb)
     chains = "detach",         -- an accessory chain hanging off a cut limb (CH_P_EVE_09's capes off the upper arms):
                                -- "detach" cuts it off and lets it fall on its own, "body" hangs it on the body
@@ -729,7 +745,7 @@ return {
     steady = true,             -- every outfit: solver iterations raised on every body, and the ends turn-damped (joints
     positionIterations = 16,   --   came apart and snapped back with the engine's 8 / 1: she was shot off at 10-23 m/s
     velocityIterations = 4,    --   and her hands and head spun at the cap for seconds)
-    endsAngularDamping = { head = 2.0, hands = 3.0, feet = 3.0 },
+    endsAngularDamping = { head = 3.0, hands = 10.0, feet = 6.0 },
     complete = true,           -- an asset missing main bodies (CH_P_EVE_21: no thighs) is swapped for completeWith: a
                                -- body-less thigh stayed on the hip while the cut calf flew, its clothes stretched
     completeWith = "/Game/Art/Character/PC/CH_P_EVE_InnerSuit/CH_P_EVE_InnerSuit_Physics.CH_P_EVE_InnerSuit_Physics",
@@ -1048,11 +1064,14 @@ return {
     },
     spin = {                   -- deg/s a body may turn at most: lying still, her head and hands shook at 500-5000
       enabled = true,          -- deg/s (thirteenth playtest), and anything cut off with them
-      main = 720,              --   torso, arms and legs
-      ends = 360,              --   head, hands, feet and every accessory body (hair, cape, jiggle)
+      main = 420,              --   torso, arms and legs
+      ends = 200,              --   head, feet and every accessory body (hair, cape, jiggle)
+      hands = 75,              --   wrists/hands (light 0.6 kg bodies buzzed at 360 deg/s during ragdoll and convulsion)
+      cutMain = 220,           --   severed arm/leg segments (prevents snappy fast whipping on disconnected limbs)
+      cutEnds = 75,            --   severed hands/feet/head
       clamp = true,            --   enforced every tick as well (the engine's own cap didn't hold: 1000-8000 deg/s)
-      splitMain = 360,         --   the same on a split's halves, which spun at up to 1000 deg/s as they fell
-      splitEnds = 240,
+      splitMain = 300,         --   the same on a split's halves, which spun at up to 1000 deg/s as they fell
+      splitEnds = 180,
       linear = true,           -- a main body flying off faster than her torso by more than linearOver cm/s (and
       linearOver = 800,        --   faster than linearFloor) is slowed to that every tick (a hand shot off at 15000
       linearFloor = 1200,      --   cm/s, nineteenth playtest)
@@ -1127,6 +1146,7 @@ return {
     pushUp = 0.2,              --   upward share of it
     pushScale = 1.0,           -- times the game's own throw of a dying enemy (0: it drops on the spot; 2: twice as far)
     capFade = 1.5,             -- seconds a dissolving corpse's caps and bone stubs shrink away over (0: gone at once)
+    corpseTime = 0,            -- seconds dead enemy bodies stay before dissolving (0: game default, -1: never/24h)
     keepAngelBodies = false,   -- buried, experimental (tune.lua only: not in settings.lua or the F3 menu): dead Airborne
                                --   Squad angels stay on the ground instead of dissolving with the game's despawn. While one
                                --   lies, its CharacterTable row's DespawnTimeAfterDeath is held long and put back exactly
@@ -1242,16 +1262,15 @@ return {
         note = "prologue NPC: AI engagement unverified in game" },
     },
   },
-  stains = {                   -- experimental: only the game's native blood/dirt layer on her skin
-    enabled = false,           -- F3 → Blood and Dirt (Experimental); no outfit paint or replacement materials
+  stains = {                   -- experimental: only the game's native blood layer on her skin
+    enabled = false,           -- F3 → Blood (Experimental); no outfit paint or replacement materials
     scale = 1, max = 1,        -- blood added by damage and nearby enemy hits/cuts
-    rise = 0.6,                -- native coverage gained per second toward accumulated blood/dirt
+    rise = 0.6,                -- native coverage gained per second toward accumulated blood
     clearRate = 0.35,          -- coverage lost per second after healing, water or cleaning
     hit = { base = 0.04, perHp = 0.9 }, -- once per blow, plus the share of her HP lost
     splash = { enabled = true, range = 1000, amount = 0.06, cut = 0.12 }, -- cm; less blood further away
-    heal = { enabled = true }, -- recovering a share of missing HP removes that share of remaining stains
-    dirt = { enabled = true, land = 0.15, landSpeed = 900, knock = 0.12, death = 0.6, rate = 0.08 },
-    wash = { enabled = true, rate = 0.35 }, -- swimming gradually clears both native layers
+    heal = { enabled = true }, -- recovering a share of missing HP removes that share of remaining blood
+    wash = { enabled = true, rate = 0.35 }, -- swimming gradually clears the native blood layer
     rest = true,               -- camp rest cleans her; a new life starts clean
     fade = 0,                  -- minutes to fade without healing/water (0: never)
   },

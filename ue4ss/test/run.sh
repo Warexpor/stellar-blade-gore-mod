@@ -12,6 +12,7 @@ fail=0
 if [[ $# -eq 0 ]]; then
   for f in "$HERE"/sim_*.lua; do
     name=${f##*/sim_}; name=${name%.lua}
+    [[ $name == proc_gore ]] && continue
     if [[ " ${SEL[*]} " != *" $name "* ]]; then
       echo "unlisted scenario in ue4ss/test/: $name" >&2
       fail=1
