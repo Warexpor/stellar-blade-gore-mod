@@ -68,4 +68,55 @@ native.lateCheck = 0
 tick()
 check(native.state == 'failed' and not native.late, 'late refusal stays failed without retrying a refused hook')
 os.remove(result); os.remove(req); os.remove(okfile); os.remove(errfile)
+
+-- In-memory reply buffer avoids sbslice.cut disk I/O and falls back to disk on empty/oversized replies.
+local replyStr, diskWrites = '', 0
+local replyCdo = {
+  GetAddress = function() return 0x4000 end,
+  OutputString1 = { ToString = function() return replyStr end },
+}
+local replyCls = {
+  ForEachProperty = function(_, cb)
+    cb({ GetFName = function() return { ToString = function() return 'OutputString1' end } end, GetOffset_Internal = function() return 0x80 end })
+  end,
+}
+local origFind = StaticFindObject
+StaticFindObject = function(p)
+  if p == '/Script/SB.Default__SBInteractionNode_DebugPrintString' then return replyCdo end
+  if p == '/Script/SB.SBInteractionNode_DebugPrintString' then return replyCls end
+  return origFind(p)
+end
+local origCall = cdo.SBRewardGroupDropFormationPathLocation
+function cdo:SBRewardGroupDropFormationPathLocation(a, x, y, z, cmd, nx, ny, nz)
+  if cmd:sub(1, 1) == 'R' then
+    calls[#calls + 1] = cmd
+    replyStr = 'ok reply mem'
+    replyCdo.OutputString1 = { ToString = function() return replyStr end }
+    return
+  end
+  if native.reply_cdo then
+    calls[#calls + 1] = cmd
+    if response == 'OVERSIZE' then
+      replyStr = ''
+      diskWrites = diskWrites + 1
+      local f = assert(io.open(result, 'w')); f:write('ok big'); f:close()
+    else
+      replyStr = response
+    end
+    return
+  end
+  diskWrites = diskWrites + 1
+  return origCall(self, a, x, y, z, cmd, nx, ny, nz)
+end
+native.state, native.waited, native.late, native.reply_cdo = 'init', 0, nil, nil
+tick()
+local f2 = assert(io.open(okfile, 'w')); f2:write('cpu copy LOD0 on'); f2:close()
+response = 'ok 11'
+diskWrites = 0
+tick()
+check(native.reply_cdo == replyCdo, 'handshake activates in-memory reply buffer')
+check(command('G100,1') == 'ok 11' and diskWrites == 0, 'in-memory reply returns without touching sbslice.cut')
+response = 'OVERSIZE'
+check(command('c999,0') == 'ok big' and diskWrites == 1, 'oversized reply falls back to sbslice.cut')
+os.remove(result); os.remove(req); os.remove(okfile)
 print(fails==0 and 'PASS' or 'FAIL')

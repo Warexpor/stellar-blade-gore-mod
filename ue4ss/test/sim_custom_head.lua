@@ -111,6 +111,28 @@ check(not skipped2, "the behead still goes through")
 check(F.find("cut Bip001%-Head %(test%)", at) ~= nil, "the head comes off on the fallback")
 G.cleanup(pawn, E.mesh)
 
+-- a custom head with the original slot hidden via bHiddenInGame (leaving bVisible true), and bounds kept on behead
+foreign:SetVisibility(false)
+slotShown = true
+rawset(slotFace, "bHiddenInGame", true)
+local cnsBoundsAsset = F.obj("CNS_Beauty_01", "SkeletalMesh")
+local cnsBounds = headComp("CNS_Beauty_Comp", cnsBoundsAsset, true)
+rawset(cnsBounds, "bUseBoundsFromMasterPoseComponent", false)
+rawset(cnsBounds, "BoundsScale", 1)
+rawset(cnsBounds, "SetBoundsScale", function(self, s) rawset(self, "BoundsScale", s) end)
+local lidMorph = F.obj("upLid_down_L", "MorphTarget")
+rawset(cnsBoundsAsset, "MorphTargets", { ForEach = function(_, f) f(1, { get = function() return lidMorph end }) end })
+rawset(E.mesh, "AttachChildren", { ForEach = function(_, f) f(1, { get = function() return cnsBounds end }) end })
+check(G.face_of(pawn, E.mesh) == cnsBounds, "slot hidden via bHiddenInGame selects the visible CNS morph-matched face")
+check(G.slice_bone(pawn, E.mesh, "Bip001-Head", nil, "test"), "behead on morph-matched CNS face starts")
+run(3)
+check(cnsBounds.bUseBoundsFromMasterPoseComponent == true, "behead ties CNS face bounds to master pose")
+check(cnsBounds.BoundsScale >= 50, "behead expands CNS face BoundsScale against frustum culling")
+G.cleanup(pawn, E.mesh)
+check(cnsBounds.bUseBoundsFromMasterPoseComponent == false and cnsBounds.BoundsScale == 1, "recovery restores CNS face bounds")
+rawset(slotFace, "bHiddenInGame", false)
+rawset(E.mesh, "AttachChildren", { ForEach = function(_, f) end })
+
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end
 check(#F.errors == 0, "no errors")
 print(fails == 0 and "PASS" or "FAIL")

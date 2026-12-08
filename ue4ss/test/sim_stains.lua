@@ -220,6 +220,34 @@ S.forget()
 pawn=E.make(F)
 S.tick(pawn,E.mesh,false)
 check(state.blood==0 and state.dirt==0, "new pawn/world starts clean")
+
+-- Exposed outfit skin material (MA_Skin_EVE with isPcChar = 0) gets blood gate + bloodTile mask, restored on off.
+local maSkin = F.obj("MA_Skin_EVE", "Material")
+local skinMat = F.obj("MI_Basebody_V02_F1", "MaterialInstanceConstant", { Parent = maSkin })
+rawset(skinMat, "K2_GetScalarParameterValue", function(_, k) return k == "isPcChar" and 0 or 0 end)
+local clothMat = F.obj("MI_Outfit_Cloth", "MaterialInstanceConstant", { Parent = F.obj("MA_Cloth", "Material") })
+local bloodTileTex = F.obj("bloodTile", "Texture2D")
+F.objects["/Game/Art/FX/Tex/Pattern/Noise/bloodTile.bloodTile"] = bloodTileTex
+local mats, midScalars, midTexs = { [0] = clothMat, [1] = skinMat }, {}, {}
+local skinMid = F.obj("MID_Basebody", "MaterialInstanceDynamic", { Parent = skinMat })
+rawset(skinMid, "SetScalarParameterValue", function(_, k, v) midScalars[tostring(k)] = v end)
+rawset(skinMid, "SetTextureParameterValue", function(_, k, v) midTexs[tostring(k)] = v end)
+rawset(E.mesh, "GetNumMaterials", function() return 2 end)
+rawset(E.mesh, "GetMaterial", function(_, i) return mats[i] end)
+rawset(E.mesh, "SetMaterial", function(_, i, m) mats[i] = m end)
+rawset(E.mesh, "CreateDynamicMaterialInstance", function(_, i, m)
+  if i == 1 and m == skinMat then mats[1] = skinMid; return skinMid end
+  return nil
+end)
+c.enabled = true
+run(1.2)
+check(mats[0] == clothMat, "non-skin outfit slot is left untouched")
+check(mats[1] == skinMid, "exposed skin slot wrapped in dynamic material instance")
+check(midScalars.isPcChar == 1.0, "exposed skin blood gate isPcChar enabled")
+check(midTexs.BloodMask == bloodTileTex and midScalars.BloodTile == 8.0, "exposed skin BloodMask set to bloodTile with BloodTile 8")
+c.enabled = false
+run(0.2)
+check(mats[1] == skinMat, "turning Blood and Dirt off restores original skin material")
 check(#F.errors==0, "no errors or reads of freed world objects")
 for _,e in ipairs(F.errors) do F.say("FAIL "..e); fails=fails+1 end
 F.say(fails==0 and "PASS" or "FAIL")
