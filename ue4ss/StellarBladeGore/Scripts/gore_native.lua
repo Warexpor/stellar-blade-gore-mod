@@ -1,6 +1,9 @@
 -- Native command dispatch and startup handshake.
 return function(M, native, cfg, load_obj, vec, mark, log, read_file, CHEAT_CDO, get_ctx, get_guards, get_cuts)
 local UFUNC = "/Script/SB.SBCheatManager:SBRewardGroupDropFormationPathLocation"
+local REPLY_CDO = "/Script/SB.Default__SBInteractionNode_DebugPrintString"
+local REPLY_CLS = "/Script/SB.SBInteractionNode_DebugPrintString"
+local REPLY_FIELD = "OutputString1"
 local REQ = "ue4ss/Mods/StellarBladeGore/sbslice.req"
 local OK = "ue4ss/Mods/StellarBladeGore/sbslice.ok"
 local ERR = "ue4ss/Mods/StellarBladeGore/sbslice.err"
@@ -39,12 +42,16 @@ function M.fire(s)
   if not ok then native.hold_cdo = nil; log("sbslice " .. s:sub(1, 1) .. " failed: " .. tostring(err)) end
 end
 
--- one command to sbslice.dll (see exec_slice there); the answer it leaves in sbslice.cut
+-- one command to sbslice.dll (see exec_slice there); the answer comes back in memory (reply_cdo), falling back
+-- to sbslice.cut only for oversized replies or when the in-memory buffer is unavailable.
 local function command(s, p, n)
   mark("lua")
-  os.remove(RESULT)
-  local cdo = load_obj(CHEAT_CDO)
+  local try, valid = get_guards()
+  local mem = valid(native.reply_cdo)
+  if not mem then os.remove(RESULT) end
+  local cdo = valid(native.hold_cdo) and native.hold_cdo or load_obj(CHEAT_CDO)
   if not cdo then return "err no cheat manager" end
+  native.hold_cdo = cdo
   p, n = p or vec(0, 0, 0), n or vec(0, 0, 0)
   local t0 = os.clock()
   local ok, err = pcall(function()
@@ -54,8 +61,19 @@ local function command(s, p, n)
   local ms = (os.clock() - t0) * 1000
   if ms >= (cfg().slowMs or 15) then log(string.format("sbslice %s took %.0f ms", s:sub(1, 1), ms)) end
   mark("sbslice " .. s:sub(1, 1))
-  if not ok then return "err call: " .. tostring(err) end
-  local r = read_file(RESULT) or "err no answer"
+  if not ok then native.hold_cdo = nil; return "err call: " .. tostring(err) end
+  local r
+  if mem then
+    local mr = try(function() return native.reply_cdo[REPLY_FIELD]:ToString() end)
+    if type(mr) == "string" and mr ~= "" then
+      r = mr
+    else
+      r = read_file(RESULT) or "err no answer"
+      os.remove(RESULT)
+    end
+  else
+    r = read_file(RESULT) or "err no answer"
+  end
   -- a cut mesh's copies (M.copies) take its new weights at the end of the frame's stage, and lose them with its own
   local k = s:sub(1, 1)
   if (k == "c" or k == "x") and r:sub(1, 2) == "ok" and M.copies then
@@ -63,6 +81,37 @@ local function command(s, p, n)
     if a and k == "c" then M.copies.dirty[a] = true elseif a then M.copies_clear(a) end
   end
   return r
+end
+
+local function setup_reply()
+  local try, valid = get_guards()
+  local cdo = try(function() return StaticFindObject(REPLY_CDO) end)
+  local cls = try(function() return StaticFindObject(REPLY_CLS) end)
+  if not (valid(cdo) and valid(cls)) then return false end
+  local off
+  try(function()
+    cls:ForEachProperty(function(p)
+      if p:GetFName():ToString() == REPLY_FIELD then off = p:GetOffset_Internal() end
+    end)
+  end)
+  if not off then return false end
+  -- Pre-allocate a 4096-char buffer through UE's own FMemory allocator; sbslice writes in place without reallocating.
+  if not try(function() cdo[REPLY_FIELD] = string.rep(" ", 4096); return true end) then return false end
+  local cheat = valid(native.hold_cdo) and native.hold_cdo or load_obj(CHEAT_CDO)
+  if not valid(cheat) then return false end
+  native.hold_cdo = cheat
+  local ok = try(function()
+    cheat:SBRewardGroupDropFormationPathLocation(FName("None"), 0, 0, 0, string.format("R%x", cdo:GetAddress() + off), 0, 0, 0)
+    return true
+  end)
+  local ans = ok and try(function() return cdo[REPLY_FIELD]:ToString() end) or nil
+  if ans == "ok reply mem" then
+    native.reply_cdo = cdo
+    os.remove(RESULT)
+    log("sbslice.dll replies: in-memory buffer active")
+    return true
+  end
+  return false
 end
 
 -- handshake with sbslice.dll: hand it the UFunction to repoint, then wait for its answer
@@ -108,6 +157,7 @@ local function native_tick()
     local ok = tostring(read_file(OK))
     -- every outfit keeps its LOD0 CPU copy (the DLL's NeedCPUData patch): physfix stops warning about the flag
     ctx.cpu_forced = ok:find("cpu copy LOD0 on", 1, true) ~= nil
+    setup_reply()
     -- a reloaded script forgets its cuts, the DLL doesn't: put back anything a previous run left collapsed
     log("sbslice.dll ready: " .. ok .. ", leftovers: " .. command("r"))
   elseif file_exists(ERR) then

@@ -4,7 +4,8 @@ local M = {}
 local ctx, try, valid, log
 local MPC = "/Game/Art/FX/MPC/MPC_PCDirtyOffset.MPC_PCDirtyOffset"
 local KML = "/Script/Engine.Default__KismetMaterialLibrary"
-local st = { pawn = 0, blood = 0, dirt = 0, goalB = 0, goalD = 0, others = {}, next = 0 }
+local BLOOD_TILE = "/Game/Art/FX/Tex/Pattern/Noise/bloodTile.bloodTile"
+local st = { pawn = 0, blood = 0, dirt = 0, goalB = 0, goalD = 0, others = {}, next = 0, skin = {} }
 function M.init(c)
   ctx, try, valid = c, c.try, c.valid
   log = function(s) c.log("stains: " .. s) end
@@ -24,6 +25,81 @@ local function point(v) return v and { X = v.X, Y = v.Y, Z = v.Z } end
 local function obj(path)
   local o = try(function() return StaticFindObject(path) end)
   return valid(o) and o or nil
+end
+local function addr(o) return valid(o) and try(function() return o:GetAddress() end) or nil end
+local function load_tex()
+  local o = obj(BLOOD_TILE)
+  if not o and LoadAsset then
+    try(function() LoadAsset("/Game/Art/FX/Tex/Pattern/Noise/bloodTile") end)
+    o = obj(BLOOD_TILE)
+  end
+  return o
+end
+local function is_skin_mat(mat)
+  local cur = mat
+  for _ = 1, 8 do
+    if not valid(cur) then return false end
+    local nm = try(function() return cur:GetFName():ToString() end)
+    if nm and nm:lower():find("^ma_skin") then return true end
+    cur = try(function() return cur.Parent end)
+  end
+  return false
+end
+local function skin_sync(pawn, mesh, now)
+  local m = valid(mesh) and mesh or try(function() return pawn.Mesh end)
+  local ma = addr(m)
+  if not ma then return end
+  local sm = addr(try(function() return m.SkeletalMesh end))
+  if st.skinMesh == ma and st.skinSm == sm and now < (st.skinNext or 0) then return end
+  st.skinNext = now + 1.0
+  if st.skinMesh ~= ma or st.skinSm ~= sm then
+    st.skin, st.skinMesh, st.skinSm = {}, ma, sm
+  end
+  local n = try(function() return m:GetNumMaterials() end) or 0
+  local tex, texTried = nil, false
+  for i = 0, n - 1 do
+    local mat = try(function() return m:GetMaterial(i) end)
+    local matAddr = addr(mat)
+    if matAddr then
+      local rec = st.skin[i]
+      if rec and rec.midAddr == matAddr then
+        if not rec.hasTex then
+          if not texTried then tex, texTried = load_tex(), true end
+          if tex then
+            try(function() mat:SetTextureParameterValue(FName("BloodMask"), tex) end)
+            try(function() mat:SetScalarParameterValue(FName("BloodTile"), 8.0) end)
+            rec.hasTex = true
+          end
+        end
+      elseif is_skin_mat(mat) then
+        local gate = try(function() return mat:K2_GetScalarParameterValue(FName("isPcChar")) end)
+        if type(gate) ~= "number" or gate < 0.5 then
+          local mid = try(function() return m:CreateDynamicMaterialInstance(i, mat, FName("None")) end)
+          local midAddr = addr(mid)
+          if midAddr then
+            try(function() mid:SetScalarParameterValue(FName("isPcChar"), 1.0) end)
+            if not texTried then tex, texTried = load_tex(), true end
+            if tex then
+              try(function() mid:SetTextureParameterValue(FName("BloodMask"), tex) end)
+              try(function() mid:SetScalarParameterValue(FName("BloodTile"), 8.0) end)
+            end
+            st.skin[i] = { orig = mat, midAddr = midAddr, hasTex = tex ~= nil }
+          end
+        end
+      end
+    end
+  end
+end
+local function skin_restore(pawn, mesh)
+  local m = valid(mesh) and mesh or try(function() return pawn.Mesh end)
+  if valid(m) then
+    for i, rec in pairs(st.skin or {}) do
+      if valid(rec.orig) and addr(try(function() return m:GetMaterial(i) end)) == rec.midAddr then
+        try(function() m:SetMaterial(i, rec.orig) end)
+      end
+    end
+  end
+  st.skin, st.skinMesh, st.skinSm, st.skinNext = {}, nil, nil, 0
 end
 local function approach(x, target, step)
   return x < target and math.min(target, x + step) or math.max(target, x - step)
@@ -182,6 +258,7 @@ function M.tick(pawn, mesh, dead)
     st.pawn, st.pct, st.blood, st.dirt, st.goalB, st.goalD = pa, nil, 0, 0, 0, 0
     st.others, st.kml, st.mpc, st.retry, st.next, st.last = {}, nil, nil, 0, 0, now
     st.hitIndex, st.hitSeen, st.writtenB, st.writtenD = nil, nil, nil, nil
+    st.skin, st.skinMesh, st.skinSm, st.skinNext = {}, nil, nil, 0
     st.active, st.dead, st.deadAt, st.mm, st.minVz, st.down, st.dropT, st.seatNext = false, false, nil, nil, 0, nil, nil, nil
   end
   if now < st.next then return end
@@ -192,6 +269,7 @@ function M.tick(pawn, mesh, dead)
     -- Off never owns the collection. Only a transition out of the enabled feature clears its own values.
     if st.active then
       st.blood, st.dirt, st.goalB, st.goalD = 0, 0, 0, 0
+      skin_restore(pawn, mesh)
       if write(pawn, now) then
         st.active = false
         st.writtenB, st.writtenD = nil, nil
@@ -201,6 +279,7 @@ function M.tick(pawn, mesh, dead)
     return
   end
   if not st.active then st.active = true; st.pct = nil end
+  skin_sync(pawn, mesh, now)
   st.her = try(function() return point(pawn:K2_GetActorLocation()) end)
   if dead and not st.dead then st.deadAt = now
   elseif not dead and st.dead then
@@ -246,6 +325,7 @@ function M.forget()
   st.pawn, st.blood, st.dirt, st.goalB, st.goalD = 0, 0, 0, 0, 0
   st.others, st.kml, st.mpc, st.next, st.active, st.pct = {}, nil, nil, 0, false, nil
   st.hitIndex, st.hitSeen, st.writtenB, st.writtenD = nil, nil, nil, nil
+  st.skin, st.skinMesh, st.skinSm, st.skinNext = {}, nil, nil, 0
 end
 M._st = st
 return M

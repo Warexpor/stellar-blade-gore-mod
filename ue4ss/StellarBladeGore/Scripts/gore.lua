@@ -1293,13 +1293,38 @@ local function face_like(n)
 end
 -- the custom face found (her mesh addr -> { comp, asset addr }), revalidated each use
 local faceCache = {}
+M.faceBounds = {}
+M.faceMorphCache = {}
+local function face_shown(c)
+  return valid(c) and try(function() return c:IsVisible() end) == true
+    and try(function() return c.bHiddenInGame end) ~= true
+end
+local function face_has_lids(c)
+  local sm = try(function() return c.SkeletalMesh end)
+  local sa = valid(sm) and addr(sm)
+  if not sa then return false end
+  local cached = M.faceMorphCache[sa]
+  if cached ~= nil then return cached end
+  local hit = false
+  try(function()
+    sm.MorphTargets:ForEach(function(_, e)
+      if hit then return end
+      local m = e:get()
+      local nm = valid(m) and try(function() return m:GetFName():ToString() end)
+      if nm == "upLid_down_L" or nm == "eyeBlinkLeft" then hit = true end
+    end)
+  end)
+  M.faceMorphCache[sa] = hit
+  return hit
+end
 local function face_search(pawn, mesh)
   local me = valid(mesh) and addr(mesh)
-  local seen, found = {}, nil
+  local seen, found, morphMatch = {}, nil, nil
   local function consider(c)
-    if found or not valid(c) then return end
-    if try(function() return c:IsVisible() end) ~= true then return end
-    if face_like(mesh_name(c)) then found = c end
+    if found or not face_shown(c) then return end
+    local n = mesh_name(c)
+    if face_like(n) then found = c
+    elseif not morphMatch and n and not n:find("Hair", 1, true) and face_has_lids(c) then morphMatch = c end
   end
   local function walk(c, depth)
     local a = valid(c) and depth <= 8 and addr(c)
@@ -1312,7 +1337,8 @@ local function face_search(pawn, mesh)
   end
   walk(try(function() return pawn.RootComponent end), 0)
   if not found then walk(mesh, 0) end
-  if found or not me then return found end
+  if found then return found end
+  if not me then return morphMatch end
   -- owned by another mod's actor (CNS's ModActor), posed off her body
   local pa = addr(pawn)
   for _, c in ipairs(try(function() return FindAllOf("SkeletalMeshComponent") end) or {}) do
@@ -1327,15 +1353,14 @@ local function face_search(pawn, mesh)
       if owned or posed then consider(c) end
     end
   end
-  return found
+  return found or morphMatch
 end
 local function face_of(pawn, mesh)
   local slot = slot_face(pawn)
-  if slot and try(function() return slot:IsVisible() end) == true then return slot end
+  if slot and face_shown(slot) then return slot end
   local ma = valid(mesh) and addr(mesh)
   local hit = ma and faceCache[ma]
-  if hit and valid(hit.c) and enemy.asset(hit.c) == hit.sm
-    and try(function() return hit.c:IsVisible() end) == true then return hit.c end
+  if hit and valid(hit.c) and enemy.asset(hit.c) == hit.sm and face_shown(hit.c) then return hit.c end
   local found = face_search(pawn, mesh)
   if found then
     if ma then faceCache[ma] = { c = found, sm = enemy.asset(found) } end
@@ -1343,6 +1368,30 @@ local function face_of(pawn, mesh)
   end
   if hit and valid(hit.c) and enemy.asset(hit.c) == hit.sm then return hit.c end
   return slot
+end
+
+-- Keep a severed head's face (including CNS replacement faces whose bounds stay at Eve's body) from being
+-- frustum-culled when the camera approaches the detached head.
+function M.face_keep_bounds(pawn, mesh, face)
+  local c = valid(face) and face or face_of(pawn, mesh)
+  local fa = valid(c) and addr(c)
+  if not fa then return false end
+  local saved = M.faceBounds[fa]
+  if not saved then
+    local useMaster = try(function() return c.bUseBoundsFromMasterPoseComponent end)
+    local scale = try(function() return c.BoundsScale end)
+    saved = { comp = c, useMaster = useMaster, scale = type(scale) == "number" and scale or nil }
+    M.faceBounds[fa] = saved
+  end
+  local master = try(function() return c.MasterPoseComponent:Get() end)
+  if valid(master) then
+    try(function() c.bUseBoundsFromMasterPoseComponent = true end)
+  end
+  local target = math.max(saved.scale or 1, 50)
+  if try(function() c:SetBoundsScale(target); return true end) ~= true then
+    try(function() c.BoundsScale = target end)
+  end
+  return true
 end
 
 M.face_of = face_of
@@ -2624,9 +2673,11 @@ local function stage_open(q)
     for _, c in ipairs(tops) do try(function() ctx.on_cut(q.mesh, c) end) end
   end
   mark("on_cut")
-  -- a beheading on a normal cut: headwear off the head (a veil's hood) rides with it, not the stump
-  if q.bone == "Bip001-Head" and not q.smash and not q.quiet and not enemy.cur then
-    try(function() M.headwear_to_head(q.pawn, q.mesh) end)
+  -- a beheading on a normal cut: headwear off the head (a veil's hood) rides with it, not the stump;
+  -- expand/tie the face's bounds so CNS replacement faces aren't frustum-culled when the camera approaches the head
+  if q.bone == "Bip001-Head" and not q.smash and not enemy.cur then
+    try(function() M.face_keep_bounds(q.pawn, q.mesh, q.c and q.c.face) end)
+    if not q.quiet then try(function() M.headwear_to_head(q.pawn, q.mesh) end) end
   end
   local nh = hang_chains(q)
   mark("chains")
@@ -4330,6 +4381,7 @@ function M.hide_pieces(pawn, mesh, on, bake)
   local fq
   if head and c and valid(face) and try(function() face:SetMasterPoseComponent(c, true); return true end) then
     h.face = face
+    try(function() M.face_keep_bounds(pawn, c, face) end)
     fq = command(string.format("Q%x", addr(face)))
   end
   -- (and on another mod's copies of her mesh on her pose, which carry her cut weights: M.copies)
@@ -4944,6 +4996,17 @@ function M.cleanup(pawn, mesh)
       end)
     end
   end
+  for _, fb in pairs(M.faceBounds or {}) do
+    if valid(fb.comp) then
+      if fb.useMaster ~= nil then try(function() fb.comp.bUseBoundsFromMasterPoseComponent = fb.useMaster end) end
+      if fb.scale ~= nil then
+        if try(function() fb.comp:SetBoundsScale(fb.scale); return true end) ~= true then
+          try(function() fb.comp.BoundsScale = fb.scale end)
+        end
+      end
+    end
+  end
+  M.faceBounds = {}
   headwearMoved = {}
   local t = {}
   spawned, t.spawned = aside(spawned)
@@ -5204,6 +5267,7 @@ function M.state() return native.state end
 -- (assets_prune), and one of an enemy kind still around stays on its corpses' records till they go
 function M.forget(pawn)
   M.outfit_forget()
+  M.faceBounds = {}
   headwearMoved = {}
   M.cutCloth = {}
   M.stubs = {}
@@ -5243,6 +5307,7 @@ function M.forget(pawn)
   M.sinksHeld = nil
   bleed_logged = false
   faceCache = {}
+  M.faceMorphCache = {}
   pending, collision_saved, self_saved, copy_watch, limb_watch = nil, nil, nil, nil, nil
   enemy.owned, enemy.cur, enemy.faced, enemy.faded, enemy.shrink = setmetatable({}, { __mode = "k" }), nil, {}, {}, {}
   M.assets.forget()

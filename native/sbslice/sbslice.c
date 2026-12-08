@@ -415,6 +415,14 @@ static char *put_v(char *o, const char *name, const float *v, float k)
 // a scan run on a thread of its own (async_cmd): its answer kept here for "&?", not written over the game thread's
 static volatile u32 async_tid;
 static char async_out[24 * 200 + 128];
+// In-memory FString reply buffer on an unused CDO (registered via "R<addr>"), avoiding per-tick NTFS file I/O.
+// Oversized replies (> cap - 1) clear ArrayNum to 0 and fall back to CUTRES.
+int mem_readable(u64 p, u64 n); // stats.c
+static u64 reply_fstr;
+static void reply_clear(void)
+{
+    if (reply_fstr) *(int *)(reply_fstr + 8) = 0;
+}
 static void skin_result(const char *msg)
 {
     if (async_tid && GetCurrentThreadId() == async_tid) {
@@ -422,6 +430,20 @@ static void skin_result(const char *msg)
         for (; msg[i] && i < (int)sizeof async_out - 1; i++) async_out[i] = msg[i];
         async_out[i] = 0;
         return;
+    }
+    if (reply_fstr) {
+        int len = 0;
+        while (msg[len]) len++;
+        u64 data = *(u64 *)reply_fstr;
+        int cap = *(int *)(reply_fstr + 12);
+        if (data >= 0x10000 && cap > len && len < 65536) {
+            u16 *dst = (u16 *)data;
+            for (int i = 0; i < len; i++) dst[i] = (unsigned char)msg[i];
+            dst[len] = 0;
+            *(int *)(reply_fstr + 8) = len + 1;
+            return;
+        }
+        *(int *)(reply_fstr + 8) = 0;
     }
     write_file(CUTRES, msg);
 }
@@ -7159,6 +7181,32 @@ static void exec_slice_cmd(void *context, unsigned char *stack, void *result)
     int len = *(int *)(p + 0x20);
     float *dir = (float *)(p + 0x28);
     if (!txt || len < 2) return;
+    if (txt[0] == 'R') {
+        u64 rf[2];
+        int k = parse_fields(txt + 1, len - 1, rf, 2);
+        if (k < 1 || rf[0] == 0) {
+            reply_fstr = 0;
+            skin_result("ok reply off");
+            return;
+        }
+        u64 addr = rf[0];
+        if (addr < 0x10000 || (addr & 7) || !mem_readable(addr, 16)) {
+            reply_fstr = 0;
+            skin_result("err bad reply buffer");
+            return;
+        }
+        u64 data = *(u64 *)addr;
+        int cap = *(int *)(addr + 12);
+        if (data < 0x10000 || cap < 256 || cap > 65536 || !mem_readable(data, (u64)cap * 2)) {
+            reply_fstr = 0;
+            skin_result("err bad reply buffer");
+            return;
+        }
+        reply_fstr = addr;
+        skin_result("ok reply mem");
+        return;
+    }
+    if (txt[0] != 'H' && txt[0] != 'v' && !(txt[0] == 'O' && (len <= 2 || !txt[1]))) reply_clear();
     if (txt[0] == '&') { async_cmd(txt + 1, len - 1); return; }
     // (before the prune: "O" comes many times a tick, and writes into no mesh asset)
     if (txt[0] == 'O') {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- Fixed CNS replacement faces disappearing when the camera approaches Eve's severed head: `face_of` now respects `bHiddenInGame` and falls back to eyelid-morph matching, and beheadings tie and expand the face component's render bounds (`bUseBoundsFromMasterPoseComponent` and `BoundsScale`, restored on recovery) so the detached face is not frustum-culled when her body leaves the view.
+- Fixed exposed skin on outfits never showing blood with **Blood and Dirt** enabled: `stains.lua` now enables the `isPcChar` blood gate and applies the game's tiling `bloodTile` mask (`BloodTile = 8`) on `MA_Skin_EVE` / `MA_Skin` body material slots via a dynamic material instance, restoring the original materials when turned off.
+- Eliminated per-tick `sbslice.cut` disk I/O behind cross-system stuttering: `sbslice.dll` and `gore_native.lua` now pass command replies through a pre-allocated in-memory `FString` buffer on an unused debug CDO (falling back to `sbslice.cut` only for oversized replies), removing 40-70 synchronous file delete/write/read cycles per second from the game thread.
+
 ## 0.8.0
 
 - Hardened cloth-reset and photo-mode collision restoration against transient native lifetime bridge failures. Cloth reset now indexes its component guards before switching meshes to query-only, retains failed restore snapshots for bounded retries on subsequent ticks, and still drops stale snapshots immediately on ragdoll takeover or world reload. Covered by the new `collision_retry` simulation; in-game verification still recommended.
