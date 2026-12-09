@@ -35,7 +35,7 @@
 -- Log: ue4ss/Mods/StellarBladeGore/stellarbladegore.log (also mirrored into UE4SS.log).
 
 local MOD = "StellarBladeGore"
-local VERSION = "0.8.3"
+local VERSION = "0.8.4"
 local LOG_PATH = "ue4ss/Mods/StellarBladeGore/stellarbladegore.log"
 local POLL_MS = 33
 local TRACE_EVERY = 3       -- log motion every 3rd poll (~10 Hz)
@@ -240,6 +240,9 @@ goreCtx.animated = function() return animDeath ~= nil end
 goreCtx.ragdoll_quiet = function(why) ragdoll_now(why, true) end
 -- a piece cut off a standing Eve gets human masses
 goreCtx.on_piece = function(pawn, mesh, bone) if rag then return rag.piece(pawn, mesh, bone) end end
+goreCtx.has_open_cuts = function(m)
+  return gore ~= nil and gore.cut_parts ~= nil and #(gore.cut_parts(m, true, true) or {}) > 0
+end
 do
   local ok, g = pcall(dofile, GORE_PATH)
   if ok and type(g) == "table" then
@@ -2205,7 +2208,7 @@ function hm.lethal_watch(pawn, mesh)
   if at then gore.wound(pawn, mesh, at, blunt and "crunch" or nil) end
   log(string.format("lethal hit: her HP bar at 0, the wound %s", at and ("at " .. v3(at) .. (ws and ws.part and (" (" .. ws.part .. ")") or "")) or "nowhere (no blade seen)"))
   -- (what the enemies near her play: a grab's montage named in the log)
-  local gb = en and ((en.grab_attached and en.grab_attached(pawn)) or (en.grab_now and en.grab_now()))
+  local gb = en and ((en.grab_attached and en.grab_attached(pawn)) or (en.grab_now and en.grab_now(true)))
   if en and en.near_montages then log("lethal hit: near her: " .. tostring(select(2, pcall(en.near_montages, pawn)))) end
   if gb then
     hm.lethal.grab = gb
@@ -2425,7 +2428,7 @@ function hm.wait_grab(pawn, mesh)
   if not wait then
     local lethalGrab = hm.lethal and hm.lethal.grab
     local attached = en.grab_attached and en.grab_attached(pawn)
-    local grab = attached or lethalGrab or (en.grab_now and en.grab_now())
+    local grab = attached or lethalGrab or (en.grab_now and en.grab_now(true))
     if not grab then return false end
     local started = lethalGrab and lethalGrab.addr == grab.addr and lethalGrab.t0
     wait = { grab = grab, since = started or grab.t0 or os.clock() }

@@ -2,7 +2,7 @@
 
 When Eve dies she goes limp as a real ragdoll, bleeds, and the killing blow can take an arm, a leg or her head off, or cut her in half. Generic humanoid enemies you kill get the same cuts, and blunt killing blows can smash parts instead of cutting them.
 
-Release **0.8.3**. See the [changelog](CHANGELOG.md).
+Release **0.8.4**. See the [changelog](CHANGELOG.md).
 
 <!-- install -->
 ## Install
@@ -11,14 +11,14 @@ You need the game on Steam (Windows, Linux or Steam Deck) and nothing else. **Th
 
 1. **UE4SS** (skip if another mod already had you install it). Download `UE4SS_v3.1.0-6.zip` from [Chrisr0/RE-UE4SS](https://github.com/Chrisr0/RE-UE4SS/releases/tag/3.1.0-6), the Stellar Blade build (the regular UE4SS won't work). The Nexus "SB UE4SS" build ([mod 2952](https://www.nexusmods.com/stellarblade/mods/2952), 1.3) works too. Open it, go into its `UE4SS_v3.1.0-6` folder, and copy `dwmapi.dll` and the `ue4ss` folder into `StellarBlade/SB/Binaries/Win64/`, next to `SB-Win64-Shipping.exe`.
    **Check the signature even if UE4SS was already installed:** in `SB/Binaries/Win64/ue4ss/UE4SS_Signatures`, rename `FText_Constructor.lua` to `dFText_Constructor.lua` if present. The linked UE4SS archive enables it, and it can close the game at startup. If `dFText_Constructor.lua` already exists, move the enabled file to a backup outside this directory instead of overwriting it. Other UE4SS mods may depend on this signature; check their instructions if they stop working.
-2. **This mod.** Extract `StellarBladeGore-0.8.3.zip` straight into the game folder, merging folders when asked. Its `SB` folder lands on the game's `SB`, and it adds:
+2. **This mod.** Extract `StellarBladeGore-0.8.4.zip` straight into the game folder, merging folders when asked. Its `SB` folder lands on the game's `SB`, and it adds:
    - `SB/Content/Paks/~mods/ZZ_StellarBladeGore_P.pak`, `.ucas`, `.utoc`: the ragdoll death and her death voice;
    - `SB/Content/Paks/~mods/ZZ_StellarBladeGore_Face_P.pak`, `.ucas`, `.utoc`: her death face (delete it with Customized Ragdoll or Proper Death Expression installed, below);
    - `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore`: the script;
    - `SB/Binaries/Win64/ue4ss/Mods/SBSlice`: its native helper, which makes the cuts and fixes every outfit's ragdoll physics as she puts it on.
 3. **Linux / Steam Deck only:** in Steam, Stellar Blade > Properties > Launch Options, put `WINEDLLOVERRIDES="dwmapi=n,b" %command%`. (Without it Proton ignores UE4SS.) **On Windows leave Launch Options empty**: that line is for Proton and Windows can't run it.
 
-Start the game and die. To check it loaded, open `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore/stellarbladegore.log`. It starts with `Stellar Blade Gore Mod 0.8.3` and a few seconds later says `sbslice.dll ready`. Each start moves the previous session to `stellarbladegore.log.old`.
+Start the game and die. To check it loaded, open `SB/Binaries/Win64/ue4ss/Mods/StellarBladeGore/stellarbladegore.log`. It starts with `Stellar Blade Gore Mod 0.8.4` and a few seconds later says `sbslice.dll ready`. Each start moves the previous session to `stellarbladegore.log.old`.
 
 **It doesn't work?**
 - Game closes at startup: check the FText signature in step 1; `UE4SS.log` may end with `Crashed calling FText constructor`.
@@ -50,7 +50,7 @@ UE4SS stays for your other mods. To remove it too, delete `dwmapi.dll` and the `
 | `gore.noSplits` | `true` | `true`: she is never split top to bottom, by any blow, roll or hit after her death (No Vertical Splits in the menu); a blade down her length becomes a beheading or waist cut according to where it struck (with normal follow-up cuts), and the split share of `gore.death` goes to the others. |
 | `gore.death.moreLimbs` | 0.35 | Chance a rolled limb cut takes the next nearest limb too, and a third at the same chance again. |
 | `gore.followUpCuts` | `true` | One swing cuts everything it went through (both arms and her body, say). `false`: one cut a swing, her body when the blade went through it, else the limb it met; no extra limbs from `moreLimbs` either. A laser trap still cuts along its beam. F3 → Follow-up Cuts. |
-| `gore.bladeFollow` | 0.8 | Hit Decides in F3. Share of deaths with a tracked blade that the blade alone decides; the rest roll `gore.death`. At `1` most deaths were waist cuts or splits, as a blade mostly crosses her body. |
+| `gore.bladeFollow` | 0.85 | Hit Decides in F3. Share of deaths with a tracked blade that the blade alone decides; the rest roll `gore.death`. At `1` most deaths were waist cuts or splits, as a blade mostly crosses her body. |
 | `gore.oddsNear.enabled` | true | The odds above, when rolled, lean to what is near where the blow landed: a swing at her waist cuts the waist, a nearby arm or leg, or splits her if it came down her length, never her head; one at her neck mostly beheads. Odds with only one kind above 0 still do that one every death, wherever it hit. F3 → Chances Follow the Hit. |
 | `gore.oddsNear.floor` | 0 | Share of its odds a part far from the hit keeps (0-1): `0.1` lets a waist swing behead now and then, `1` is as if off. F3 → Far Part Chance. |
 | `gore.torsoLegs.enabled` | `true` | A cut across her waist sometimes leaves her legs playing her death fall while the upper body flies off in the ragdoll: most often from a level swing, less from a slanted one, half the time when the blow wasn't seen (`level` / `slant` / `rolled` in `tune.lua`). `false`: all of her ragdolls. |

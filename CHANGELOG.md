@@ -1,7 +1,12 @@
 # Changelog
 
-## 0.8.3
+## 0.8.4
 
+- Fixed severed body parts snapping back onto Eve's main body pose when a finisher animation ends and death triggers: `physfix.start` and `physfix.check` now restore a cleared physics-asset override without `bForceReInit` (`SetPhysicsAsset(pa, false)`) whenever the mesh already has live simulating bodies or opened cuts, and lethal-hit / ragdoll-wait grab detection (`enemies.grab_now(true)`) now catches fresh grab contacts immediately so fast finishers defer torso/head cuts until release.
+- Fixed unnatural thigh and leg twisting during post-death convulsions and death struggle: `struggle.lua` now keeps leg IK aligned with Eve's forward anatomical plane instead of chasing a rotated knee axis sideways, damps axial thigh spin, caps thigh servo integral windup, adds slight outward knee splay when drawing legs up, tones down calf reaction torque, and gently carries intact thighs during torso rolls; `convulse.lua` now constrains thigh and calf spasms strictly to their hinge axes and bends knees naturally instead of slamming them into hyperextension or hip-back limits.
+- Raised the default **Hit Decides** (`gore.bladeFollow`) chance from `0.8` to `0.85` across `tune.lua`, `settings.default.lua`, and `README.md`.
+
+## 0.8.3
 - Fixed **Test: Animated Death** (`Alt+F6`) leaving the death show running after recovery and causing stuttering: `hm.at.key` now tracks `heldShow` so `F8` (`Test: Get Up`) stops the active show via `StopAllShow()`, avoids switching the kinematic mesh to the `Ragdoll` collision profile unless it later transitions to physics (preserving the original `PhysicsBody` response for recovery), and suppresses late ragdoll-key physics triggers while `animDeath` is active.
 - Fixed **Lactation After Death** (`death_fluid.lua`) emitting from the center of the sternum instead of the nipples: lactation now runs independent left and right nipple sources targeting `Dm-L-Breast` / `Dm-R-Breast` (with lateral nipple fallback), raises the chest floor-height cap from 26 cm to 38 cm so face-up corpses don't stall, and launches gently outward/sideways so milk does not clip straight back into Eve's chest.
 - Fixed **Incontinence After Death** puddles having sharp, angular edges: increased perimeter resolution to 48 segments, added circular smoothing on floor-edge limits and smooth minimum clamping, tapered the outer skirt flush to the floor with feathered vertex alpha and flat normals, and lowered puddle outer/Fresnel opacity.

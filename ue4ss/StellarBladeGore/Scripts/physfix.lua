@@ -733,7 +733,8 @@ function M.check(pawn, mesh, live)
         return
       end
       if not valid(onMesh) then try(function() sk.PhysicsAsset = state.pa end) end
-      local ok = try(function() mesh:SetPhysicsAsset(state.pa, true); return true end)
+      local hasCuts = ctx.has_open_cuts and ctx.has_open_cuts(mesh)
+      local ok = try(function() mesh:SetPhysicsAsset(state.pa, not hasCuts); return true end)
       if state.lost <= 3 or state.lost == 10 or not ok then
         log(string.format("outfit %s lost the physics asset it was given (the mesh's own %s): %s%s", name(sk),
           valid(onMesh) and name(onMesh) or "none", ok and "given again" or "NOT given again",
@@ -948,10 +949,13 @@ function M.start(pawn, mesh)
   if valid(pa) then
     local same = valid(now) and try(function() return now:GetAddress() == pa:GetAddress() end)
     if not same and (state.borrowed or not valid(now)) then
-      local ok = try(function() mesh:SetPhysicsAsset(pa, true); return true end)
-      log(string.format("her physics asset was %s at her death: %s %s", valid(now) and name(now) or "none",
-        ok and "gave her" or "could NOT give her", name(pa)))
-      remade(ok)
+      local liveSim = try(function() return mesh:IsSimulatingPhysics(FName("Bip001-Pelvis")) end) == true
+      local hasCuts = ctx.has_open_cuts and ctx.has_open_cuts(mesh)
+      local reinit = not (not valid(now) and (liveSim or hasCuts))
+      local ok = try(function() mesh:SetPhysicsAsset(pa, reinit); return true end)
+      log(string.format("her physics asset was %s at her death: %s %s%s", valid(now) and name(now) or "none",
+        ok and "gave her" or "could NOT give her", name(pa), reinit and "" or " (kept live bodies)"))
+      if reinit then remade(ok) end
     end
   end
   if cfg().lockLoose == false or state.patched or not valid(pa) then return "" end

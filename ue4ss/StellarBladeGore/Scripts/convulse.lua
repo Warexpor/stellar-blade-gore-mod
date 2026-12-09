@@ -107,7 +107,7 @@ local function arch() return {
 local function arm_bone(b) return b:find("Clavicle") or b:find("Arm") or b:find("Hand") end
 local function arms_on() return ctx.tune.convulse == nil or ctx.tune.convulse.arms == true end
 local function kick(s) local b = "Bip001-" .. s .. "-"; return {
-  { b .. "Calf", "front", 1.0 }, { b .. "Foot", "plantar", 1.0 }, { b .. "Thigh", math.random() < 0.5 and "front" or "back", 0.5 },
+  { b .. "Calf", "back", 0.75 }, { b .. "Foot", "plantar", 0.9 }, { b .. "Thigh", "front", 0.35 },
 } end
 local function curl(s) local b = "Bip001-" .. s .. "-"; return {
   { b .. "Forearm", "front", 1.0 }, { b .. "Hand", "rand", 0.9 }, { b .. "UpperArm", "in", 0.4 },
@@ -124,7 +124,7 @@ local function small(s)
   if k == 1 then return { { b .. "Hand", "rand", 1.0 } }
   elseif k == 2 then return { { b .. "Foot", "plantar", 1.0 } }
   elseif k == 3 then return { { b .. "Forearm", "front", 0.7 } }
-  elseif k == 4 then return { { b .. "Calf", "front", 0.6 } }
+  elseif k == 4 then return { { b .. "Calf", "back", 0.5 } }
   end
   return { { "Bip001-Head", HEAD_WAYS[math.random(4)], 0.4 } }
 end
@@ -229,9 +229,17 @@ local function axis_of(comp, f, b, to, floor)
   if floor and t and t.Z < -0.35 then t = scale(t, -1) end
   local a = t and norm(cross(d, t))
   if not a then return nil end
-  -- about the joint's own hinge when the movement runs about it
+  -- about the joint's own hinge when the movement runs about it; legs always stay on their hinge axis so thighs and
+  -- knees never receive off-hinge twist impulses
   local x = xaxis(comp, b)
-  if x and math.abs(dot(x, a)) > 0.5 then a = dot(x, a) > 0 and x or scale(x, -1) end
+  if b:find("Thigh") or b:find("Calf") then
+    if x then
+      if math.abs(dot(x, a)) < 0.15 then return nil end
+      a = dot(x, a) > 0 and x or scale(x, -1)
+    end
+  elseif x and math.abs(dot(x, a)) > 0.5 then
+    a = dot(x, a) > 0 and x or scale(x, -1)
+  end
   return a
 end
 

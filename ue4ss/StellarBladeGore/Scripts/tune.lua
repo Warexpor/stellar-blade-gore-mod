@@ -119,7 +119,7 @@ return {
     followUpCuts = true,       -- one swing cuts every arm, leg, her body and neck it went through (multiCut), and a
                                --   rolled limb cut takes more (death.moreLimbs); false: one cut a swing, her body over
                                --   the limbs it crossed (laserCut still cuts along the beam)
-    bladeFollow = 0.8,         -- share of deaths with a blade seen that the blade decides; the rest roll the odds above
+    bladeFollow = 0.85,        -- share of deaths with a blade seen that the blade decides; the rest roll the odds above
                                -- (a blade mostly crosses her body: at 1 nearly every death was a waist cut or a split)
                                -- A death whose killing hit the game reported, or whose enemy's weapon swing was
                                -- seen, is otherwise decided by that blade alone, nothing rolled: what its plane goes through
