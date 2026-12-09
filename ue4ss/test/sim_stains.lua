@@ -213,15 +213,22 @@ check(state.blood==0 and S.test_dirt == nil, "new pawn/world starts clean and de
 -- Exposed outfit skin material (MA_Skin_EVE with isPcChar = 0) gets blood gate + bloodTile mask, restored on off.
 local maSkin = F.obj("MA_Skin_EVE", "Material")
 local skinMat = F.obj("MI_Basebody_V02_F1", "MaterialInstanceConstant", { Parent = maSkin })
-rawset(skinMat, "K2_GetScalarParameterValue", function(_, k) return k == "isPcChar" and 0 or 0 end)
-local clothMat = F.obj("MI_Outfit_Cloth", "MaterialInstanceConstant", { Parent = F.obj("MA_Cloth", "Material") })
+local gateCalls = 0
+rawset(skinMat, "K2_GetScalarParameterValue", function(_, k) gateCalls = gateCalls + 1; return k == "isPcChar" and 0 or 0 end)
+local skinAlreadyGated = F.obj("MI_SkinSuit_AlreadyOn", "MaterialInstanceConstant", { Parent = maSkin })
+rawset(skinAlreadyGated, "K2_GetScalarParameterValue", function(_, k) gateCalls = gateCalls + 1; return k == "isPcChar" and 1.0 or 0 end)
+local clothFNameCalls = 0
+local maCloth = F.obj("MA_Cloth", "Material")
+local clothMat = F.obj("MI_Outfit_Cloth", "MaterialInstanceConstant", { Parent = maCloth })
+local realClothFName = clothMat.GetFName
+rawset(clothMat, "GetFName", function(self) clothFNameCalls = clothFNameCalls + 1; return realClothFName(self) end)
 local bloodTileTex = F.obj("bloodTile", "Texture2D")
 F.objects["/Game/Art/FX/Tex/Pattern/Noise/bloodTile.bloodTile"] = bloodTileTex
-local mats, midScalars, midTexs = { [0] = clothMat, [1] = skinMat }, {}, {}
+local mats, midScalars, midTexs = { [0] = clothMat, [1] = skinMat, [2] = skinAlreadyGated }, {}, {}
 local skinMid = F.obj("MID_Basebody", "MaterialInstanceDynamic", { Parent = skinMat })
 rawset(skinMid, "SetScalarParameterValue", function(_, k, v) midScalars[tostring(k)] = v end)
 rawset(skinMid, "SetTextureParameterValue", function(_, k, v) midTexs[tostring(k)] = v end)
-rawset(E.mesh, "GetNumMaterials", function() return 2 end)
+rawset(E.mesh, "GetNumMaterials", function() return 3 end)
 rawset(E.mesh, "GetMaterial", function(_, i) return mats[i] end)
 rawset(E.mesh, "SetMaterial", function(_, i, m) mats[i] = m end)
 rawset(E.mesh, "CreateDynamicMaterialInstance", function(_, i, m)
@@ -229,14 +236,55 @@ rawset(E.mesh, "CreateDynamicMaterialInstance", function(_, i, m)
   return nil
 end)
 c.enabled = true
-run(1.2)
+run(3.2)
 check(mats[0] == clothMat, "non-skin outfit slot is left untouched")
 check(mats[1] == skinMid, "exposed skin slot wrapped in dynamic material instance")
+check(mats[2] == skinAlreadyGated, "already-gated skin slot is left untouched")
 check(midScalars.isPcChar == 1.0, "exposed skin blood gate isPcChar enabled")
 check(midTexs.BloodMask == bloodTileTex and midScalars.BloodTile == 8.0, "exposed skin BloodMask set to bloodTile with BloodTile 8")
+local clothAfterFirst, gateAfterFirst = clothFNameCalls, gateCalls
+run(10)
+check(clothFNameCalls == clothAfterFirst and gateCalls == gateAfterFirst, "cached non-skin and already-gated slots are not re-walked on steady ticks")
+-- In-place material swap on the same skeletal mesh is still picked up on the next sync.
+local swappedSkin = F.obj("MI_CNS_SwappedSkin", "MaterialInstanceConstant", { Parent = maSkin })
+rawset(swappedSkin, "K2_GetScalarParameterValue", function(_, k) return 0 end)
+local swappedMid = F.obj("MID_CNS_SwappedSkin", "MaterialInstanceDynamic", { Parent = swappedSkin })
+local swappedScalars = {}
+rawset(swappedMid, "SetScalarParameterValue", function(_, k, v) swappedScalars[tostring(k)] = v end)
+rawset(swappedMid, "SetTextureParameterValue", function() end)
+rawset(E.mesh, "CreateDynamicMaterialInstance", function(_, i, m)
+  if i == 1 and m == skinMat then mats[1] = skinMid; return skinMid end
+  if i == 0 and m == swappedSkin then mats[0] = swappedMid; return swappedMid end
+  return nil
+end)
+mats[0] = swappedSkin
+run(3.2)
+check(mats[0] == swappedMid and swappedScalars.isPcChar == 1.0, "in-place material swap on same mesh is detected and wrapped")
 c.enabled = false
 run(0.2)
-check(mats[1] == skinMat, "turning Bloodstains off restores original skin material")
+check(mats[1] == skinMat and mats[0] == swappedSkin and mats[2] == skinAlreadyGated, "turning Bloodstains off restores wrapped slots and ignores cached non-wrapped slots")
+
+-- Missing bloodTile: respects may_load, passes full object path, backs off, and caps LoadAsset retries at 3.
+F.objects["/Game/Art/FX/Tex/Pattern/Noise/bloodTile.bloodTile"] = nil
+local oldLoadAsset, loadCalls, lastLoadPath = _G.LoadAsset, 0, nil
+local allowLoad = false
+local oldMayLoad = T.ctx.may_load
+T.ctx.may_load = function() return allowLoad end
+_G.LoadAsset = function(p) loadCalls = loadCalls + 1; lastLoadPath = p; return nil end
+mats[0] = clothMat
+c.enabled = true
+run(0.2)
+check(loadCalls == 0, "LoadAsset is skipped while may_load() is false")
+allowLoad = true
+run(3.2)
+check(loadCalls == 1 and lastLoadPath == "/Game/Art/FX/Tex/Pattern/Noise/bloodTile.bloodTile", "first bloodTile retry uses full object path once may_load() allows")
+run(100)
+check(loadCalls == 3, "missing bloodTile LoadAsset retries back off and stop at 3 attempts instead of firing every second")
+c.enabled = false
+run(0.2)
+_G.LoadAsset = oldLoadAsset
+T.ctx.may_load = oldMayLoad
+F.objects["/Game/Art/FX/Tex/Pattern/Noise/bloodTile.bloodTile"] = bloodTileTex
 check(#F.errors==0, "no errors or reads of freed world objects")
 for _,e in ipairs(F.errors) do F.say("FAIL "..e); fails=fails+1 end
 F.say(fails==0 and "PASS" or "FAIL")
