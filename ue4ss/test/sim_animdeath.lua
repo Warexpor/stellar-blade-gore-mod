@@ -65,7 +65,12 @@ end
 -- she lies 20 s on; F8 ends it (an animated death has no physics for F8 to turn off: it did nothing, playtest)
 local at, shows = mark(), #E.shows
 check(F.press("F6", "ALT"), "Alt+F6 bound")
-F.run(0.5, pawn)
+F.run(0.3, pawn)
+-- Late ragdoll key firing mid-animated-death must be suppressed so physics doesn't run unmanaged under animDeath
+E.s.sim = true
+F.run(0.1, pawn)
+check(not E.s.sim, "1: late ragdoll key during animated death is suppressed back to kinematic")
+F.run(0.2, pawn)
 check(F.find("Test: Animated Death 1 of 4: her standing death %(P_Eve_Dead%)", at) ~= nil, "1: the first press: P_Eve_Dead")
 check(#E.shows > shows and E.shows[#E.shows] == "P_Eve_Dead", "1: P_Eve_Dead played on her (" .. tostring(E.shows[#E.shows]) .. ")")
 check(F.find("Test: Animated Death: her standing death %(P_Eve_Dead%): her death starts with it, no cut", at) ~= nil, "1: the death started with the show")
@@ -77,7 +82,7 @@ check(not F.find("recovering after", at) and not F.find("recover %(", at), "1: s
 local r = mark()
 F.press("F8", "")
 F.run(1, pawn)
-check(F.find("recover %(ragdoll ended%)", r) ~= nil, "1: F8 got her up")
+check(F.find("recover %(ragdoll ended%).*fallStopped", r) ~= nil, "1: F8 got her up and stopped the test show")
 if fails > 0 then dump(at) end
 
 -- Death starts with simulated bodies; asset setup recreates them as kinematic.

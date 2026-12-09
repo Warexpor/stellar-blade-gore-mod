@@ -18,11 +18,22 @@ local gs = F.obj("GameplayStatics", "GameplayStatics", {
     actors[#actors + 1] = actor
     actor.AddComponentByClass = function()
       return F.obj("FluidMesh", "ProceduralMeshComponent", {
-        CreateMeshSection_LinearColor = function(_, _, verts, tris)
+        CreateMeshSection_LinearColor = function(_, _, verts, tris, normals, uvs, _, _, _, colors)
           assert(#verts > 20 and #tris > 20)
           actor.drawn = true
+          actor.lastVerts = verts
+          actor.lastColors = colors
+        end,
+        UpdateMeshSection_LinearColor = function(_, _, verts, normals, uvs, _, _, _, colors)
+          actor.lastVerts = verts
+          actor.lastColors = colors
         end,
       })
+    end
+    actor.K2_SetActorLocation = function(_, loc)
+      actor.origin = loc
+      actor.moved = (actor.moved or 0) + 1
+      return true
     end
     actor.K2_DestroyActor = function() actor.__dead = true end
     return actor
@@ -67,24 +78,79 @@ assert(#actors == 0, "effect never runs while alive")
 run(3, true)
 assert(#actors == 2 and actors[1].drawn and actors[2].drawn, "stream and puddle draw their own meshes")
 assert(actors[1].origin.Z > 14, "the hip source is on the front of a face-up body")
+-- Parabolic arc: landing puddle is offset horizontally from the hip source, not a straight vertical column
+local dx = actors[2].origin.X - actors[1].origin.X
+local dy = actors[2].origin.Y - actors[1].origin.Y
+assert(math.sqrt(dx * dx + dy * dy) > 4, "incontinence stream arcs horizontally instead of dropping in a straight column")
+-- Smooth puddle rim: 48 angular segments and outer ring tapers alpha to 0
+assert(fluid.PUDDLE_N == 48, "puddle uses smooth 48-segment rim")
+assert(actors[2].lastVerts and #actors[2].lastVerts == 1 + 4 * 48, "puddle has center + 4 smooth rings")
+assert(actors[2].lastColors and actors[2].lastColors[#actors[2].lastColors].A == 0, "puddle outer skirt feathers alpha to 0")
 actors[2].__freed = true
 run(1, false)
 assert(actors[1].__dead and #F.errors == 0, "recovery removes the live actor and skips the freed one")
+-- Crawl + incontinence: moving Eve forward while streaming keeps the stream moving with her and trails puddles
+config.spray = 1.5
+run(2.1, true)
+local crawlStream = actors[3]
+assert(crawlStream and crawlStream.drawn, "crawl test stream started")
+local crawlStartX = crawlStream.origin.X
+local beforeTrail = #actors
+local firstPuddleX = actors[beforeTrail].origin.X
+for step = 1, 15 do
+  for _, pos in pairs(positions) do pos.X = pos.X + 4 end
+  F.t = F.t + 0.1
+  fluid.tick({}, mesh, true)
+end
+assert((crawlStream.moved or 0) > 0, "stream actor moves with Eve as she crawls")
+assert(crawlStream.origin.X > crawlStartX + 40, "stream actor actually tracks Eve's forward crawl position")
+assert(#actors > beforeTrail, "crawling drops overlapping trail puddles along her path")
+assert(actors[#actors].origin.X > firstPuddleX + 20, "trail puddles advance forward with Eve's crawl")
+run(1, false)
+for i = 3, #actors do assert(actors[i].__dead, "recovery clears crawl stream and all trail puddles") end
+-- Reset positions for remaining checks
+for _, pos in pairs(positions) do pos.X = pos.X - 60 end
 config.spray = 0
+local beforeZero = #actors
 run(3, true)
-assert(#actors == 3 and actors[3].drawn, "zero duration draws just the puddle")
+assert(#actors == beforeZero + 1 and actors[#actors].drawn, "zero duration draws just the puddle")
+local zeroActor = actors[#actors]
 fluid.forget()
-assert(not actors[3].__dead, "world change discards references without touching old objects")
+assert(not zeroActor.__dead, "world change discards references without touching old objects")
+-- Dual nipple lactation (left and right breasts, laterally offset from sternum center)
 config.enabled, config.lactation.enabled = false, true
+config.lactation.spray = 1
+local beforeLac = #actors
 run(3, true)
-assert(#actors == 5 and actors[4].drawn and actors[5].drawn, "chest seepage can run with both cuts and incontinence off")
-assert(actors[4].origin.Z == 23, "the chest source is on the front of a face-up body")
+assert(#actors == beforeLac + 4, "lactation spawns left and right nipple streams and puddles")
+-- Both sides exist (left and right breasts); verify both Y sides emit laterally from the nipples
+local hasNegY, hasPosY = false, false
+for i = beforeLac + 1, #actors do
+  assert(actors[i].drawn, "lactation actor drew its mesh")
+  if actors[i].origin.Y < -5 then hasNegY = true end
+  if actors[i].origin.Y > 5 then hasPosY = true end
+end
+assert(hasNegY and hasPosY, "lactation emits from both left and right nipple areas, not sternum center")
+-- Breast bone targeting (Dm-L-Breast / Dm-R-Breast)
+positions["Dm-L-Breast"] = v(28, 9, 21)
+positions["Dm-R-Breast"] = v(28, -9, 21)
+run(1, false)
+local beforeBoneLac = #actors
+run(3, true)
+assert(#actors == beforeBoneLac + 4, "lactation with breast bones spawns both sides")
+local boneNegY, bonePosY = false, false
+for i = beforeBoneLac + 1, #actors do
+  if actors[i].origin.Y < -5 then boneNegY = true end
+  if actors[i].origin.Y > 5 then bonePosY = true end
+end
+assert(boneNegY and bonePosY, "breast-bone lactation targets both left and right nipples")
 config.enabled = true
+local beforeBoth = #actors
 run(2, true)
-assert(#actors == 6 and actors[6].drawn, "both fluid effects can coexist")
+assert(#actors > beforeBoth and actors[#actors].drawn, "both fluid effects can coexist")
 config.lactation.enabled = false
 run(1, true)
-assert(actors[5].__dead and not actors[6].__dead, "disabling chest seepage clears only its own actors")
+assert(actors[beforeBoneLac + 1].__dead and not actors[#actors].__dead, "disabling chest seepage clears only its own actors")
 run(1, false)
-assert(actors[6].__dead, "recovery clears the remaining pool")
+assert(actors[#actors].__dead, "recovery clears the remaining pool")
 F.say("PASS")

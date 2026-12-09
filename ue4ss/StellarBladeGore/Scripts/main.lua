@@ -35,7 +35,7 @@
 -- Log: ue4ss/Mods/StellarBladeGore/stellarbladegore.log (also mirrored into UE4SS.log).
 
 local MOD = "StellarBladeGore"
-local VERSION = "0.8.2"
+local VERSION = "0.8.3"
 local LOG_PATH = "ue4ss/Mods/StellarBladeGore/stellarbladegore.log"
 local POLL_MS = 33
 local TRACE_EVERY = 3       -- log motion every 3rd poll (~10 Hz)
@@ -178,6 +178,7 @@ local function ragdoll_now(why, quiet)
   local mesh = try(function() return a.pawn.Mesh end)
   if not valid(mesh) then return end
   if goreCtx.convulse then try(function() goreCtx.convulse.to_ragdoll() end) end
+  if goreCtx.ensure_ragdoll_collision then goreCtx.ensure_ragdoll_collision(mesh) end
   try(function() mesh:SetSimulatePhysics(true) end)
   try(function() mesh:SetAllBodiesSimulatePhysics(true) end)
   try(function() mesh:SetAllBodiesBelowSimulatePhysics(FName("Bip001"), true, true) end)
@@ -1142,6 +1143,15 @@ local function ragdoll_collision(mesh)
   for ch = 0, 31 do c.resp[ch] = try(function() return mesh:GetCollisionResponseToChannel(ch) end) end
   try(function() mesh:SetCollisionProfileName(FName("Ragdoll"), true) end)
   return c
+end
+goreCtx.ensure_ragdoll_collision = function(mesh)
+  if saved.manual and not saved.collision then
+    saved.collision = ragdoll_collision(mesh)
+    if saved.meshPB ~= nil then saved.collision.resp[CH.PhysicsBody] = saved.meshPB end
+    if saved.selfCollision == false and not goreCtx.arm_pairs then
+      try(function() mesh:SetCollisionResponseToChannel(CH.PhysicsBody, IGNORE) end)
+    end
+  end
 end
 
 local function sandbox_ragdoll()
@@ -2592,7 +2602,12 @@ function hm.at.key()
   hm.at.n = hm.at.n % #hm.at.tests + 1
   local t = hm.at.tests[hm.at.n]
   log(string.format("Test: Animated Death %d of %d: %s", hm.at.n, #hm.at.tests, t.what))
+  if heldShow then
+    heldShow = false
+    pcall(function() pawn:StopAllShow() end)
+  end
   if not play_show(pawn, t.show, "Test: Animated Death") then log("Test: Animated Death: the show didn't play"); return end
+  heldShow = true
   hm.at.on = { t = os.clock(), what = t.what }
 end
 local function gore_cut(pawn, mesh, h, hit)
@@ -3514,10 +3529,9 @@ local function tick()
     log(string.format("Test: Animated Death: %s: her death starts with it, no cut", hm.at.on.what))
     hm.at.on = nil
     after = -1
-    local c = ragdoll_collision(mesh)
     saved = {}
     on_start(pawn, mesh)
-    saved.collision, saved.manual = c, true
+    saved.manual = true
     forceFall = "own"
     anim_fall(pawn, mesh, nil)
   end
@@ -3644,6 +3658,14 @@ local function tick()
       end
       pending[#pending + 1] = finish_cut
     end
+  elseif sim and active and animDeath then
+    -- An animated death show's injected ragdoll key fired after the animated fall already started:
+    -- keep the fall kinematic instead of leaving unmanaged physics running under animDeath.
+    try(function() mesh:SetAllBodiesSimulatePhysics(false) end)
+    try(function() mesh:SetSimulatePhysics(false) end)
+    local ri = try(function() return pawn.RagdollInfo end)
+    if ri then try(function() ri.EnableRagdollCount = 0; ri.CurrentActiveTime = 0.0; ri.BlendWeight = 0.0 end) end
+    sim = false
   elseif not sim and active and animDeath and polls <= 45 and (try(function() return pawn.CharacterMovement:IsFalling() end)
     or (animDeath.z0 or -1e9) - (try(function() return mesh:K2_GetComponentLocation().Z end) or -1e9) > 25) then
     -- her fall plays on in the air (the game didn't say falling when she died, or she went off a ledge in it): her
