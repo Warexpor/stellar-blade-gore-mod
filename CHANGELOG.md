@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.3
+
+- Fixed **Test: Animated Death** (`Alt+F6`) leaving the death show running after recovery and causing stuttering: `hm.at.key` now tracks `heldShow` so `F8` (`Test: Get Up`) stops the active show via `StopAllShow()`, avoids switching the kinematic mesh to the `Ragdoll` collision profile unless it later transitions to physics (preserving the original `PhysicsBody` response for recovery), and suppresses late ragdoll-key physics triggers while `animDeath` is active.
+- Fixed **Lactation After Death** (`death_fluid.lua`) emitting from the center of the sternum instead of the nipples: lactation now runs independent left and right nipple sources targeting `Dm-L-Breast` / `Dm-R-Breast` (with lateral nipple fallback), raises the chest floor-height cap from 26 cm to 38 cm so face-up corpses don't stall, and launches gently outward/sideways so milk does not clip straight back into Eve's chest.
+- Fixed **Incontinence After Death** puddles having sharp, angular edges: increased perimeter resolution to 48 segments, added circular smoothing on floor-edge limits and smooth minimum clamping, tapered the outer skirt flush to the floor with feathered vertex alpha and flat normals, and lowered puddle outer/Fresnel opacity.
+- Fixed **Incontinence After Death** emitting in a single straight vertical column: angled the stream outward and down into a pressure-driven parabolic arc with capillary radius ripples, centerline flutter, higher tube resolution, and splash droplets enabled by default.
+- Fixed **Incontinence After Death** staying at its initial spawn point when **Crawl Away** triggers at the same time: removed the 35 cm drift abort, added live floor re-tracing and stream-actor tracking (`K2_SetActorLocation`), and spawned overlapping trail puddles (each storing its own floor normal, capped at 6 and cleared on recovery) along Eve's crawl path.
+
 ## 0.8.2
 
 - Fixed the held death camera getting locked under water or floors: `camera_trace` now ignores `bStartPenetrating` and backface hits so the camera can always climb back out if it enters a water volume or drops beneath a surface, `camera_short` traces with the 10 cm clearance margin and slides along surfaces instead of freezing at zero distance, and shallow-angle floor hits in orbit mode lift along the hit normal to keep 10 cm of clearance (and preserve that lifted position when switching to free-fly).

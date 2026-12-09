@@ -21,9 +21,14 @@ local function num(x, d, lo, hi)
   if not x or x ~= x then x = d end
   return math.max(lo, math.min(hi, x))
 end
+local function smin(a, b, k)
+  local h = math.max(k - math.abs(a - b), 0) / k
+  return math.min(a, b) - h * h * k * 0.25
+end
 local GRAVITY = vec(0, 0, -980)
 
-local hips_effect, chest_effect = {}, { chest = true }
+local hips_effect = {}
+local chest_left, chest_right = { chest = true, side = -1 }, { chest = true, side = 1 }
 
 local function obj(p)
   local g = ctx.gore
@@ -85,17 +90,39 @@ local function at_frame(f, k) return add(f.hip, add(add(scale(f.up, k[1]), scale
 local function dir_frame(f, k) return norm(add(add(scale(f.up, k[1]), scale(f.right, k[2])), scale(f.front, k[3]))) end
 local function in_frame(f, p) local v = sub(p, f.hip); return { dot(v, f.up), dot(v, f.right), dot(v, f.front) } end
 
--- the stream's source on her, in her hips' frame { up, right, front } (cm), found once: sbslice's ray from between her
--- hip joints, down her body and a little forward, the first skin it leaves through; else the point that far out
-function M.find_source(mesh, f, chest)
-  local guess = chest and { 0, 0, 8 } or { -7.5, 0, 3.5 }
+-- the stream's source on her, in her frame { up, right, front } (cm), found once:
+-- hips: sbslice's ray from between her hip joints, down her body and a little forward, the first skin it leaves through;
+-- chest: per-side nipple ray from her breast bone (Dm-L/R-Breast) or laterally offset breast base, straight to the tip.
+function M.find_source(mesh, f, chest, side)
   local g = ctx.gore
-  local d = chest and f.front or dir_frame(f, { -0.85, 0, 0.5 })
+  if chest then
+    side = side or 1
+    local bname = side < 0 and "Dm-L-Breast" or "Dm-R-Breast"
+    local bp = bone(mesh, bname)
+    local d = dir_frame(f, { -0.1, side * 0.22, 0.97 })
+    if bp and len(sub(bp, f.hip)) <= 28 then
+      local h = g and g.skin_ray and d and try(function() return g.skin_ray(mesh, bp, d, 18) end)
+      if h and h.hit then
+        local r = len(sub(h.hit, bp))
+        if r >= 1.5 and r <= 16 then return in_frame(f, h.hit), "her nipple" end
+      end
+      return in_frame(f, add(bp, scale(d, 7.5))), "her breast bone"
+    end
+    local base = at_frame(f, { -2, side * 9.5, 4 })
+    local h = g and g.skin_ray and d and try(function() return g.skin_ray(mesh, base, d, 20) end)
+    if h and h.hit then
+      local r = len(sub(h.hit, base))
+      if r >= 1.5 and r <= 18 then return in_frame(f, h.hit), "her nipple" end
+    end
+    return { -2, side * 9.5, 13.5 }, "a guess (no skin found)"
+  end
+  local guess = { -7.5, 0, 3.5 }
+  local d = dir_frame(f, { -0.85, 0, 0.5 })
   local h = g and g.skin_ray and d and try(function() return g.skin_ray(mesh, f.hip, d, 25) end)
   if h and h.hit then
     local k = in_frame(f, h.hit)
     local r = len(sub(h.hit, f.hip))
-    if r >= 3 and r <= 18 and (chest or k[1] < 0) then return k, "her skin" end
+    if r >= 3 and r <= 18 and k[1] < 0 then return k, "her skin" end
   end
   return guess, "a guess (no skin found)"
 end
@@ -138,7 +165,7 @@ end
 
 -- the stream: a tube along the path (rings of SIDES), and DROPS splash droplets (octahedra), one mesh. Positions
 -- relative to o. path: { p, r } points, drops: { p, s } (s 0: hidden)
-M.SIDES, M.RINGS, M.DROPS = 6, 12, 8
+M.SIDES, M.RINGS, M.DROPS = 8, 16, 12
 function M.stream_mesh(path, drops, o)
   local verts, normals, uvs, colors, tangents, tris = {}, {}, {}, {}, {}, {}
   local S, R = M.SIDES, #path
@@ -182,11 +209,11 @@ function M.stream_mesh(path, drops, o)
   return verts, tris, normals, uvs, colors, tangents
 end
 
--- the puddle at radius r (cm, across its narrow way) round c on the floor's plane n: a low dome with a lumpy rim,
--- stretch times longer along `along`. hf(angle, k): the floor's height there off the plane (k = share of the full
--- radius out), lim(angle): the share of the full size it may reach that way; rmax its full radius. Positions
--- relative to o
-M.PUDDLE_N = 28
+-- the puddle at radius r (cm, across its narrow way) round c on the floor's plane n: a low dome with a smooth
+-- organic rim that feathers down onto the floor, stretch times longer along `along`. hf(angle, k): the floor's
+-- height there off the plane (k = share of the full radius out), lim(angle): the share of the full size it may
+-- reach that way; rmax its full radius. Positions relative to o
+M.PUDDLE_N = 48
 function M.puddle_mesh(c, n, along, r, rmax, stretch, ph, hf, lim, lift, o)
   local up = norm(n) or vec(0, 0, 1)
   local e = along and norm(sub(along, scale(up, dot(along, up))))
@@ -199,29 +226,36 @@ function M.puddle_mesh(c, n, along, r, rmax, stretch, ph, hf, lim, lift, o)
   lift = lift or 0.35
   local N = M.PUDDLE_N
   local verts, normals, uvs, colors, tangents, tris = {}, {}, {}, {}, {}, {}
-  local function put(x, y, h, nn)
+  local function put(x, y, h, nn, alpha)
     verts[#verts + 1] = sub(add(c, add(add(scale(e, x), scale(f, y)), scale(up, h))), o or c)
     normals[#normals + 1] = nn
     uvs[#uvs + 1] = { X = 0.5 + x / (math.max(rmax, 1) * 4), Y = 0.5 + y / (math.max(rmax, 1) * 4) }
-    colors[#colors + 1] = { R = 1, G = 1, B = 1, A = 1 }
+    colors[#colors + 1] = { R = 1, G = 1, B = 1, A = alpha or 1 }
     tangents[#tangents + 1] = { TangentX = e, bFlipTangentY = false }
   end
   local k0 = math.max(0, math.min(1, r / math.max(rmax, 1e-3)))
-  put(0, 0, (hf and hf(0, 0) or 0) + lift * 1.4, up)
-  local RINGS = { { 0.35, 1.3 }, { 0.7, 1.1 }, { 1, 0.55 } }
+  put(0, 0, (hf and hf(0, 0) or 0) + lift * 1.25, up, 1)
+  -- { radiusFactor, liftFactor, vertexAlpha, normalTilt }
+  local RINGS = {
+    { 0.30, 1.15, 1.0, 0.02 },
+    { 0.62, 1.00, 1.0, 0.04 },
+    { 0.88, 0.52, 0.65, 0.08 },
+    { 1.00, 0.05, 0.0, 0.02 },
+  }
   for _, ring in ipairs(RINGS) do
     for i = 0, N - 1 do
       local a = i * 2 * math.pi / N
-      -- (lumpy, and growing faster some ways than others as it spreads)
-      local wob = 1 + 0.13 * math.sin(2 * a + ph[1]) + 0.08 * math.sin(3 * a + ph[2]) + 0.05 * math.sin(5 * a + ph[3])
-      local grow = math.min(1, k0 * (1 + 0.18 * math.sin(3 * a + ph[4])))
+      -- Smooth organic silhouette without sharp polygon corners
+      local wob = 1 + 0.10 * math.sin(2 * a + ph[1]) + 0.06 * math.sin(3 * a + ph[2]) + 0.025 * math.sin(5 * a + ph[3])
+      local grow = smin(1, k0 * (1 + 0.12 * math.sin(3 * a + ph[4])), 0.12)
       local edge = lim and lim(a) or 1
-      local k = math.min(grow * wob, edge < 1 and edge or 1.3) * ring[1]
+      local cap = edge < 1 and edge or 1.25
+      local k = math.max(0.02, smin(grow * wob, cap, 0.14)) * ring[1]
       local rr = rmax * k
       local x, y = rr * math.cos(a) * stretch, rr * math.sin(a)
       local out = norm(add(scale(e, math.cos(a)), scale(f, math.sin(a)))) or e
       local h = (hf and hf(a, k) or 0) + lift * ring[2]
-      put(x, y, h, norm(add(up, scale(out, ring[1] < 1 and 0.04 * ring[1] or 0.22))) or up)
+      put(x, y, h, norm(add(up, scale(out, ring[4]))) or up, ring[3])
     end
   end
   local function tri(x, y, z)
@@ -256,7 +290,7 @@ function M.tint_color(c)
 end
 
 local GLASS = "/Game/Art/Character/PC/00_ACC/Materials/MI_ACC_Glass_Base.MI_ACC_Glass_Base"
-local function fluid_material(st, c, pmc)
+local function fluid_material(st, c, pmc, isPuddle)
   local g = ctx.gore
   local mat = obj(c.material or GLASS) or (g and g.TACHY_MAT and obj(g.TACHY_MAT))
   if not valid(mat) then return false, "no material" end
@@ -265,12 +299,14 @@ local function fluid_material(st, c, pmc)
   local col = M.tint_color(c)
   local tint = { R = col[1] or 0.72, G = col[2] or 0.66, B = col[3] or 0.46, A = 1 }
   local opacity = num(c.opacity, st.chest and 0.52 or 0.24, 0.05, 1)
+  local outOp = isPuddle and (opacity * 0.65) or (opacity * 1.25)
+  local fresnelOp = isPuddle and (opacity * 0.45) or opacity
   local translucent = try(function()
     mid:SetScalarParameterValue(FName("Opacity Inner"), opacity)
     local inner = mid:K2_GetScalarParameterValue(FName("Opacity Inner"))
     if type(inner) ~= "number" or math.abs(inner - opacity) > 0.001 then return false end
-    mid:SetScalarParameterValue(FName("Opacity Out"), opacity * 1.25)
-    mid:SetScalarParameterValue(FName("Opacity Fresnel"), opacity)
+    mid:SetScalarParameterValue(FName("Opacity Out"), outOp)
+    mid:SetScalarParameterValue(FName("Opacity Fresnel"), fresnelOp)
     for _, name in ipairs({ "GlassColor In", "GlassColor Out", "GlassColor Fresnel" }) do
       mid:SetVectorParameterValue(FName(name), tint)
     end
@@ -384,6 +420,16 @@ function M.floor_map(pawn, c, n, e, f, rmax, stretch)
     end
     map.h[i + 1], map.lim[i + 1] = hs, lim
   end
+  -- Circularly smooth floor-edge limits so steps/walls curve the puddle instead of cutting angular notches
+  for _ = 1, 2 do
+    local sm = {}
+    for i = 1, M.DIRS do
+      local prev = map.lim[(i - 2) % M.DIRS + 1]
+      local next = map.lim[i % M.DIRS + 1]
+      sm[i] = 0.25 * prev + 0.5 * map.lim[i] + 0.25 * next
+    end
+    map.lim = sm
+  end
   return map
 end
 local function map_at(map, list, a)
@@ -425,7 +471,7 @@ local function start(st, c, pawn, mesh, now, fr)
     st.noStream, st.way, st.fallback = true, way, p
   end
   local k, how = { -7.5, 0, 3.5 }, "a guess"
-  if fr then k, how = M.find_source(mesh, fr, st.chest) end
+  if fr then k, how = M.find_source(mesh, fr, st.chest, st.side) end
   local src = fr and at_frame(fr, k) or st.fallback
   local hit, f, n = g.pool_trace(pawn, add(src, vec(0, 0, 10)), add(src, vec(0, 0, -100)))
   if not (hit and f and n) or n.Z < 0.75 then
@@ -433,11 +479,13 @@ local function start(st, c, pawn, mesh, now, fr)
     return false
   end
   local h = dot(sub(src, f), n)
-  if h > num(c.height, 26, 5, 200) then
+  local maxH = num(c.height, st.chest and 38 or 26, 5, 200)
+  if h > maxH then
     if not st.toldHigh then st.toldHigh = true; log(string.format("source %.0f cm over the floor: waiting for her to come down", h)) end
     return false
   end
   st.srcK, st.floor, st.floorN, st.t1, st.frame = k, f, n, now, fr
+  st.puddles = {}
   st.spray = num(c.spray, 1.5, 0, 6)
   if st.noStream or c.stream == false or h < 1 then st.spray = 0 end
   -- the stream's own actor (none when it can't run)
@@ -445,7 +493,7 @@ local function start(st, c, pawn, mesh, now, fr)
     local a, pmc = spawn(pawn, src)
     if a then
       st.sa, st.spmc, st.so = a, pmc, src
-      local okm, why = fluid_material(st, c, pmc.obj)
+      local okm, why = fluid_material(st, c, pmc.obj, false)
       if not okm then log("material: " .. tostring(why)) end
       st.drops = {}
       for i = 1, M.DROPS do st.drops[i] = { born = -1, life = 0, v = vec(0, 0, 0), at = src, s = 0 } end
@@ -455,28 +503,31 @@ local function start(st, c, pawn, mesh, now, fr)
   end
   st.phase = "stream"
   log(string.format("seepage at %s from %s, %.0f cm over the floor, %.1f s after death",
-    st.chest and "chest" or "hips", how, h, now - st.t0))
+    st.chest and (st.side and st.side < 0 and "left chest" or "right chest") or "hips", how, h, now - st.t0))
   return true
 end
 
--- where the puddle goes and how it is shaped: centre c on the floor (the stream's landing point)
-local function puddle_start(st, cc, pawn, c, now)
+-- where a puddle goes and how it is shaped: centre c on the floor (the stream's landing point), optional trailWay
+local MAX_PUDDLES = 6
+local function puddle_start(st, cc, pawn, c, now, trailWay)
   local g = ctx.gore
   local n = st.floorN
-  -- (on the floor itself: the stream landed lift cm over the plane traced under her hips; the floor there, traced)
+  -- (on the floor itself: the stream landed lift cm over the plane traced under her; the floor there, traced)
   local hit, q = g.pool_trace(pawn, add(c, scale(n, 10)), add(c, scale(n, -30)))
   if hit and q and math.abs(dot(sub(q, c), n)) < 8 then c = q else c = sub(c, scale(n, dot(sub(c, st.floor), n))) end
-  local size = num(cc.size, 32, 6, 120)
-  local rmax = size * 0.5
-  -- along her legs, or downhill on a slope (it runs further that way)
-  local stretch = num(cc.stretch, 1.35, 1, 3)
-  local way = st.way
+  local size = num(cc.size, st.chest and 14 or 32, 6, 120)
+  -- Trail puddles dropped while crawling are slightly narrower so they blend into a wet trail
+  local isTrail = trailWay ~= nil and #(st.puddles or {}) > 0
+  local rmax = size * (isTrail and 0.38 or 0.5)
+  -- along her crawl trail, downhill on a slope, or along her legs
+  local stretch = num(cc.stretch, isTrail and 1.55 or 1.35, 1, 3)
+  local way = trailWay or st.way
   local slope = math.sqrt(math.max(0, 1 - n.Z * n.Z))
   local downhill = norm(add(vec(0, 0, -1), scale(n, n.Z)))
-  if slope > 0.05 and downhill then
+  if not isTrail and slope > 0.05 and downhill then
     way = downhill
     stretch = stretch + math.min(1.2, slope * 6)
-  elseif st.frame and st.frame.legs then
+  elseif not way and st.frame and st.frame.legs then
     way = st.frame.legs
   end
   if g.wall_room then rmax = math.min(rmax, g.wall_room(pawn, c, n, rmax * stretch) / stretch) end
@@ -487,16 +538,23 @@ local function puddle_start(st, cc, pawn, c, now)
   local map = M.floor_map(pawn, c, n, e, f, rmax, stretch)
   local a, pmc = spawn(pawn, c)
   if not a then return false end
-  local okm, why = fluid_material(st, cc, pmc.obj)
+  local okm, why = fluid_material(st, cc, pmc.obj, true)
   if not okm then log("material: " .. tostring(why)) end
-  st.pa, st.ppmc, st.pc, st.pe, st.rmax, st.stretch, st.map = a, pmc, c, e, rmax, stretch, map
-  st.ph = { math.random() * 6.283, math.random() * 6.283, math.random() * 6.283, math.random() * 6.283 }
-  st.downhill = slope > 0.05 and downhill or nil
-  st.pt0, st.pmade, st.pnext = now, false, 0
+  local pd = {
+    a = a, pmc = pmc, c = c, n = n, e = e, rmax = rmax, stretch = stretch, map = map,
+    ph = { math.random() * 6.283, math.random() * 6.283, math.random() * 6.283, math.random() * 6.283 },
+    downhill = (not isTrail and slope > 0.05) and downhill or nil,
+    pt0 = now, pmade = false, pnext = 0,
+    spray = math.max(0, (st.spray or 0) - math.max(0, now - (st.t1 or now))),
+  }
+  st.puddles = st.puddles or {}
+  st.puddles[#st.puddles + 1] = pd
+  st.pa = st.puddles[1].a
   local stops = 0
   for _, l in ipairs(map.lim) do if l < 1 then stops = stops + 1 end end
-  log(string.format("puddle spreading from where it lands: to %.0f x %.0f cm%s%s", rmax * 2 * stretch, rmax * 2,
-    slope > 0.05 and string.format(", downhill (slope %.0f deg)", math.deg(math.asin(math.min(1, slope)))) or "",
+  log(string.format("puddle%s spreading from where it lands: to %.0f x %.0f cm%s%s",
+    isTrail and string.format(" #%d (trail)", #st.puddles) or "", rmax * 2 * stretch, rmax * 2,
+    (not isTrail and slope > 0.05) and string.format(", downhill (slope %.0f deg)", math.deg(math.asin(math.min(1, slope)))) or "",
     stops > 0 and string.format(", held short %d of %d ways round (a drop, a step or a wall)", stops, M.DIRS) or ""))
   return true
 end
@@ -510,22 +568,22 @@ function M.puddle_share(t, spray, grow)
   return from + (1 - from) * (1 - math.exp(-3 * u / math.max(grow, 0.5)))
 end
 
-local function puddle_update(st, c, now)
-  local pmc = component_of(st.pa, st.ppmc)
+local function puddle_update_one(pd, st, c, now)
+  local pmc = component_of(pd.a, pd.pmc)
   if not pmc then return false end
   local grow = num(c.grow, 8, 1, 60)
-  local t = now - st.pt0
-  local k = M.puddle_share(t, st.spray or 0, grow)
-  local centre = st.pc
+  local t = now - pd.pt0
+  local k = M.puddle_share(t, pd.spray or 0, grow)
+  local centre = pd.c
   -- (on a slope its middle creeps downhill as it spreads)
-  if st.downhill then centre = add(centre, scale(st.downhill, st.rmax * 0.3 * k)) end
-  local map = st.map
-  local verts, tris, normals, uvs, colors, tangents = M.puddle_mesh(centre, st.floorN, st.pe, st.rmax * k, st.rmax,
-    st.stretch, st.ph, function(a, kk) return M.map_height(map, a, kk) end, function(a) return M.map_limit(map, a) end,
-    num(c.lift, 0.35, 0.05, 3), st.pc)
-  local ok = sections(pmc, verts, tris, normals, uvs, colors, tangents, st.pmade)
-  if ok then st.pmade = true end
-  return t < (st.spray or 0) + grow * 1.3
+  if pd.downhill then centre = add(centre, scale(pd.downhill, pd.rmax * 0.3 * k)) end
+  local map = pd.map
+  local verts, tris, normals, uvs, colors, tangents = M.puddle_mesh(centre, pd.n or st.floorN, pd.e, pd.rmax * k, pd.rmax,
+    pd.stretch, pd.ph, function(a, kk) return M.map_height(map, a, kk) end, function(a) return M.map_limit(map, a) end,
+    num(c.lift, 0.35, 0.05, 3), pd.c)
+  local ok = sections(pmc, verts, tris, normals, uvs, colors, tangents, pd.pmade)
+  if ok then pd.pmade = true end
+  return t < (pd.spray or 0) + grow * 1.3
 end
 
 local function stream_update(st, c, pawn, mesh, now)
@@ -536,45 +594,85 @@ local function stream_update(st, c, pawn, mesh, now)
   if not fr then return false end
   st.frame = fr
   local src = at_frame(fr, st.srcK)
-  if dot(sub(src, st.floor), st.floorN) > num(c.height, 26, 5, 200)
-    or len(sub(src, st.so)) > 35 then return false end
-  -- Small lateral drift, with gravity and the downward launch keeping the visible path close to the source.
-  local w = math.sin(t * 6.3 + 2.1) * 0.09
-  local drift = add(scale(fr.up, -0.24), scale(fr.right, w))
-  local d = norm(add(vec(0, 0, -1), drift))
+  local g = ctx.gore
+  -- Re-trace the floor as Eve moves (e.g. crawling) so the stream follows her instead of cutting off.
+  local horiz = sub(src, st.floor)
+  local floorDist = len(sub(horiz, scale(st.floorN, dot(horiz, st.floorN))))
+  if floorDist > 12 and g and g.pool_trace then
+    local hit, f, n = g.pool_trace(pawn, add(src, vec(0, 0, 12)), add(src, vec(0, 0, -100)))
+    if hit and f and n and n.Z >= 0.75 then
+      st.floor, st.floorN = f, n
+    end
+  end
+  if dot(sub(src, st.floor), st.floorN) > num(c.height, st.chest and 38 or 26, 5, 200) then return false end
+  -- Keep the stream actor centered on her moving body so bounds and vertices stay with her while crawling.
+  if st.sa and len(sub(src, st.so)) > 8 and ctx.held(st.sa) then
+    if try(function() st.sa.obj:K2_SetActorLocation(src, false, {}, true); return true end) then
+      st.so = src
+    end
+  end
+  local w = math.sin(t * 6.3 + 2.1) * 0.11 + math.sin(t * 11.7) * 0.04
+  local d, speed
   local p = M.pressure(t, spray)
-  local speed = num(c.spraySpeed, 22, 0, 80) * p
+  if st.chest then
+    local side = st.side or 1
+    if fr.front.Z > 0.3 then
+      -- Lying face up: ooze outward from the nipple and spill off the side instead of clipping into her chest.
+      d = norm(add(add(scale(fr.front, 0.50), scale(fr.right, side * 0.72 + w)), scale(fr.up, -0.15)))
+    else
+      d = norm(add(add(scale(fr.front, 0.75), scale(fr.right, side * 0.20 + w)), vec(0, 0, -0.45)))
+    end
+    speed = num(c.spraySpeed, 28, 0, 80) * p
+  else
+    -- Parabolic arc outward and down between her thighs, weakening into a closer dribble as pressure drops.
+    local launch = dir_frame(fr, { -0.72, w, 0.52 }) or vec(0, 0, -1)
+    d = norm(add(launch, vec(0, 0, -0.18))) or vec(0, 0, -1)
+    speed = num(c.spraySpeed, 62, 0, 120) * p
+  end
   local v = scale(d, speed)
   local floorF, floorN = st.floor, st.floorN
   local lift = num(c.lift, 0.35, 0.05, 3)
   local land = M.land_time(src, v, floorF, floorN, lift)
   local function at(s) return add(add(src, scale(v, s)), scale(GRAVITY, 0.5 * s * s)) end
   local landing = at(land)
-  -- the puddle starts where it first lands
-  if st.pa == nil and t >= land then
-    st.way = st.way or fr.legs
-    if not puddle_start(st, c, pawn, landing, now) then st.pa = false end
+  -- Spawn the initial puddle where the stream lands, and drop overlapping trail puddles as Eve crawls forward.
+  if t >= land then
+    local puddles = st.puddles or {}
+    if st.pa == nil and #puddles == 0 then
+      st.way = st.way or fr.legs
+      if not puddle_start(st, c, pawn, landing, now) then st.pa = false end
+    elseif #puddles > 0 and #puddles < MAX_PUDDLES and p > 0.1 then
+      local last = puddles[#puddles]
+      local moved = sub(landing, last.c)
+      local step = math.max(12, last.rmax * 0.75)
+      if len(moved) >= step then
+        puddle_start(st, c, pawn, landing, now, moved)
+      end
+    end
   end
   local pmc = component_of(st.sa, st.spmc)
   if not pmc then return t < spray + 0.6 end
   -- the stream's head runs out at first, its tail falls away once it stops
   local s0 = math.max(0, t - (spray + 0.45))
   local s1 = math.min(land, t)
-  local r0 = num(c.sprayRadius, 0.23, 0.05, 2) * (0.55 + 0.45 * math.sqrt(math.max(p, 0)))
+  local r0 = num(c.sprayRadius, st.chest and 0.17 or 0.21, 0.05, 2) * (0.55 + 0.45 * math.sqrt(math.max(p, 0)))
   local path = {}
   local R = M.RINGS
   local visible = s1 > s0 + 1e-3
   for i = 1, R do
     local u = (i - 1) / (R - 1)
     local s = s0 + (s1 - s0) * u
-    local r = visible and r0 * (1 - 0.35 * u) or 0
+    local ripple = 1 + 0.22 * math.sin(u * 14 - t * 28) + 0.12 * math.sin(u * 23 - t * 41)
+    local r = visible and r0 * (1 - 0.30 * u) * ripple or 0
     -- (its head and its tail taper)
     if s1 < land and u > 0.8 then r = r * (1 - (u - 0.8) / 0.2 * 0.8) end
     if s0 > 0 and u < 0.15 then r = r * (0.3 + u / 0.15 * 0.7) end
-    path[i] = { p = at(s), r = r }
+    local flutter = 0.18 * u * math.sin(u * 10 - t * 24)
+    local pt = add(at(s), scale(fr.right, flutter))
+    path[i] = { p = pt, r = r }
   end
-  -- droplets where it lands, while it reaches the floor
-  local splashing = c.splash == true and visible and t >= land and s0 < land * 0.8 and p > 0
+  -- droplets where it lands, while it reaches the floor (enabled by default so the stream breaks up organically)
+  local splashing = c.splash ~= false and visible and t >= land and s0 < land * 0.8 and p > 0
   for _, dr in ipairs(st.drops) do
     local age = now - dr.born
     if age > dr.life then
@@ -607,13 +705,21 @@ local function stream_update(st, c, pawn, mesh, now)
 end
 
 local function forget(st)
-  for k in pairs(st) do if k ~= "chest" and k ~= "matLogged" then st[k] = nil end end
+  for k in pairs(st) do if k ~= "chest" and k ~= "side" and k ~= "matLogged" then st[k] = nil end end
 end
 
 local function clear(st, why)
   destroy(st.sa)
-  destroy(st.pa)
-  if st.sa or st.pa then log("cleared (" .. tostring(why) .. ")") end
+  local hadPuddle = false
+  if st.puddles then
+    for _, pd in ipairs(st.puddles) do
+      if pd.a then destroy(pd.a); hadPuddle = true end
+    end
+  elseif st.pa then
+    destroy(st.pa)
+    hadPuddle = true
+  end
+  if st.sa or hadPuddle then log("cleared (" .. tostring(why) .. ")") end
   forget(st)
 end
 
@@ -637,12 +743,13 @@ local function tick_effect(st, c, pawn, mesh, dead)
     if not valid(mesh) then return end
     local fr = st.chest and chest_frame(mesh)
     local p
-    if st.chest then p = fr and at_frame(fr, { 0, 0, 8 }) else p = M.between(mesh, c) end
+    if st.chest then p = fr and at_frame(fr, { -2, (st.side or 1) * 9.5, 13.5 }) else p = M.between(mesh, c) end
     if not p then return end
     local moved = st.last and len(sub(p, st.last)) or 1e9
     st.last = p
     if moved / 0.2 < 12 then st.still = st.still + 0.2 else st.still = 0 end
-    if st.still < num(c.still, 1, 0, 10) or now - st.t0 < num(c.delay, 2, 0, 60) then return end
+    local stagger = (st.chest and st.side == 1) and 0.15 or 0
+    if st.still < num(c.still, 1, 0, 10) or now - st.t0 < num(c.delay, 2, 0, 60) + stagger then return end
     if not st.chest then fr = M.hips(mesh) end
     if not start(st, c, pawn, mesh, now, fr) then st.next = now + 0.5 end
   elseif st.phase == "stream" then
@@ -662,15 +769,20 @@ local function tick_effect(st, c, pawn, mesh, dead)
       st.way = st.way or (st.frame and st.frame.legs)
       if not puddle_start(st, c, pawn, st.floor, now) then st.pa = false end
     end
-    -- (the puddle redrawn a dozen times a second while it spreads)
+    -- (each active puddle redrawn a dozen times a second while it spreads)
     local spreading = false
-    if st.pa then
-      spreading = true
-      if now >= (st.pnext or 0) then
-        st.pnext = now + 0.08
-        local ok, r = pcall(puddle_update, st, c, now)
-        if not ok then log("puddle: " .. tostring(r)); r = false end
-        spreading = r
+    if st.puddles and #st.puddles > 0 then
+      for _, pd in ipairs(st.puddles) do
+        if pd.done ~= true then
+          if now >= (pd.pnext or 0) then
+            pd.pnext = now + 0.08
+            local ok, r = pcall(puddle_update_one, pd, st, c, now)
+            if not ok then log("puddle: " .. tostring(r)); r = false end
+            if r then spreading = true else pd.done = true end
+          else
+            spreading = true
+          end
+        end
       end
     end
     if not going and not spreading and (st.pa ~= nil or st.spray <= 0) then st.phase = "done" end
@@ -680,16 +792,20 @@ end
 function M.tick(pawn, mesh, dead)
   local c = cfg()
   tick_effect(hips_effect, c, pawn, mesh, dead)
-  tick_effect(chest_effect, c.lactation or {}, pawn, mesh, dead)
+  local lac = c.lactation or {}
+  tick_effect(chest_left, lac, pawn, mesh, dead)
+  tick_effect(chest_right, lac, pawn, mesh, dead)
 end
 
 function M.clear(why)
   clear(hips_effect, why)
-  clear(chest_effect, why)
+  clear(chest_left, why)
+  clear(chest_right, why)
 end
 -- a new level: the old one's actors went with it, not touched
 function M.forget()
   forget(hips_effect)
-  forget(chest_effect)
+  forget(chest_left)
+  forget(chest_right)
 end
 return M
