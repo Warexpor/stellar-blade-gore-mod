@@ -295,19 +295,22 @@ local function servo(mesh, b, t, k, dt, mid)
   local disconnected = cut(mesh, b)
   local wb, wp = spin(mesh, b), disconnected and vec(0, 0, 0) or spin(mesh, p)
   if not (wb and wp) then return ang end
-  local rel = perp(sub(wb, wp), d) -- (its twist about itself left alone)
+  local drel = sub(wb, wp)
+  local rel = perp(drel, d) -- (its twist about itself left alone)
+  local thigh = b:find("Thigh") ~= nil
   local tr = st.trace[b]
   if tr and st.step == tr.step + 1 then
     local l = len(tr.set)
     if l > 20 then st.kept, st.keptN = st.kept + dot(rel, tr.set) / (l * l), st.keptN + 1 end
   end
   local hold = st.hold[b] or vec(0, 0, 0)
+  local holdCap = (c.holdMax or 200) * (thigh and 0.4 or 1)
   if ax and ang > 2 then
     -- (only what it summed along the way it is off now: the rest pushed the limb towards where its target had been,
     -- and never wore off while it stayed more than 2 deg off, sending her arms off in odd directions)
     hold = scale(ax, math.max(dot(hold, ax), 0) + (c.hold or 8) * ang * dt)
     local hl = len(hold)
-    if hl > (c.holdMax or 200) then hold = scale(hold, (c.holdMax or 200) / hl) end
+    if hl > holdCap then hold = scale(hold, holdCap / hl) end
   else
     hold = scale(hold, math.exp(-dt / 0.3))
   end
@@ -319,6 +322,11 @@ local function servo(mesh, b, t, k, dt, mid)
   if (c.response or 0) > 0 then dv = scale(dv, 1 - math.exp(-dt / c.response)) end
   local cap = (c.accel or 2500) * k * dt
   if len(dv) > cap then dv = scale(dv, cap / len(dv)) end
+  if thigh then
+    -- Damp axial spin around the thigh so hip roll and floor drag do not twist it along its length.
+    local twist = dot(drel, d)
+    dv = add(dv, scale(d, clamp(-twist * 0.7, -cap * 0.5, cap * 0.5)))
+  end
   -- (the parent turned back with the bone and the limb below it carried along: turned alone, the joint between them
   -- came apart, the engine pulled it back together and took most of the turn with it, 44% kept with the elbows 106
   -- deg off, playtest)
@@ -387,7 +395,9 @@ local LIMB = { arm = { "UpperArm", "Forearm", "Hand" }, leg = { "Thigh", "Calf",
 local function solve(a, m, e, t, x, pole, kind)
   local u = norm(sub(t, a))
   local side = x and u and math.abs(dot(x, u)) < 0.9 and norm(cross(u, x))
-  if side then pole = side end
+  -- For legs, keep the anatomical forward pole when the knee hinge agrees with it so a slightly rotated thigh does
+  -- not chase its own twisted knee axis sideways; fall back to side only if pole points the wrong way.
+  if side and (kind ~= "leg" or not pole or dot(side, pole) <= 0.25) then pole = side end
   local d1, d2 = ik(a, t, len(sub(m, a)), len(sub(e, m)), pole)
   if not d1 then return nil end
   local up = norm(sub(m, a))
@@ -410,7 +420,7 @@ local function reach(mesh, s, kind, t, pole, k, dt)
   -- the middle joint drives at half again: elbows and knees lagged ~100 deg behind their fold targets at full
   -- strength while shoulders and hips converged (playtest errM), the fold math verified by sim_fold, so this is
   -- authority, not aim. Caps still bind (127 deg/s, 2850 deg/s^2 at k 1: far from frantic)
-  servo(mesh, b .. j[2], d2, k * 1.5, dt, true)
+  servo(mesh, b .. j[2], d2, k * (kind == "leg" and 1.0 or 1.5), dt, true)
   -- (the wrist: nothing held it, and her hands flopped about on every move, playtest)
   local w = cfg().wrist or 0.6
   if kind == "arm" and w > 0 then servo(mesh, b .. "Hand", d2, k * w, dt) end
@@ -437,6 +447,11 @@ local function roll(mesh, f, want, k, dt)
   local cap = (c.accel or 400) * k * dt
   dv = clamp(dv, -cap, cap)
   for _, b in ipairs(wb and WAIST[wb] or TORSO) do push(mesh, b, scale(f.up, dv), true) end
+  if not wb then
+    for _, ls in ipairs(st.plan and st.plan.legs or {}) do
+      push(mesh, P .. ls .. "-Thigh", scale(f.up, dv * 0.4), true)
+    end
+  end
   st.rollMin, st.rollMax = math.min(st.rollMin or now, now), math.max(st.rollMax or now, now)
   return now
 end
@@ -576,7 +591,7 @@ local function leg_to(mesh, f, ls, d, k, dt, front)
   local L, hip = limb_len(mesh, ls, "leg")
   if not L then return end
   local o = add(hip, add(scale(f.up, -0.92 * L), scale(f.front, 0.05 * L)))
-  local drawn = add(hip, add(scale(f.up, -0.45 * L), scale(f.front, (front or 0.4) * L)))
+  local drawn = add(hip, add(add(scale(f.up, -0.45 * L), scale(f.front, (front or 0.4) * L)), scale(out(f, ls), 0.08 * L)))
   reach(mesh, ls, "leg", lerp(o, drawn, d), f.front, k, dt)
 end
 -- each leg drawing up and kicking out on its own clock: partway (kick.depth) and not held long; drawn all the way

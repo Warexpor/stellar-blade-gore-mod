@@ -2324,13 +2324,16 @@ function M.grab_tick(pawn, mesh)
   end
   for a in pairs(grab.on) do if not seen[a] then grab.on[a] = nil end end
 end
--- the enemy that has her now (held hold s), else nil
-function M.grab_now()
+-- the enemy that has her now (held hold s), else nil. immediate: at a lethal hit or ragdoll start, accept a fresh
+-- contact that already has a montage or brief hold so fast finishers still register as grabs
+function M.grab_now(immediate)
   local c = cfg().grab or {}
   if c.enabled == false then return nil end
   local now, best = os.clock(), nil
   for _, g in pairs(grab.on) do
-    if now - g.last < 0.3 and g.last - g.since >= (c.hold or 0.4) and (not best or g.since < best.since) then best = g end
+    local held = g.last - g.since
+    local ok = held >= (c.hold or 0.4) or (immediate and (g.mont ~= nil or held >= 0.15))
+    if now - g.last < 0.3 and ok and (not best or g.since < best.since) then best = g end
   end
   return best
 end

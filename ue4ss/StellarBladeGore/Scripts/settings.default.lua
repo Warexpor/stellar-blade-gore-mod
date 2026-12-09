@@ -27,7 +27,7 @@ return {
     ]]
     followUpCuts = true,       -- one swing cuts everything it went through (both arms and her body); false: one cut
                                -- a swing, her body when it went through it (a laser trap still cuts along its beam)
-    bladeFollow = 0.8,         -- share of deaths with a tracked blade where the blade alone decides the cut; the rest
+    bladeFollow = 0.85,        -- share of deaths with a tracked blade where the blade alone decides the cut; the rest
                                -- roll the odds above (1: always the blade, mostly waist cuts and splits)
     oddsNear = {
       enabled = true,          -- the odds above follow where the blow landed: a part far from the hit isn't rolled
