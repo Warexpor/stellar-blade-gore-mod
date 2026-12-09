@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.5
+
+- Fixed 1 Hz micro-stutters when **Bloodstains (Experimental)** (`stains.enabled`) is turned on: `skin_sync` in `stains.lua` now caches every inspected material slot by address (skipping repeated `Parent` walks, `K2_GetScalarParameterValue`, and `CreateDynamicMaterialInstance` calls on unchanged non-skin and already-gated skin slots), passes the full `bloodTile.bloodTile` object path to `LoadAsset` gated by `may_load()` with a 3-attempt backoff cap instead of retrying synchronous `LoadAsset` every second, relaxes unchanged-mesh re-checks to 3 s, and includes `skin_sync` in slow-update timing.
+
 ## 0.8.4
 
 - Fixed severed body parts snapping back onto Eve's main body pose when a finisher animation ends and death triggers: `physfix.start` and `physfix.check` now restore a cleared physics-asset override without `bForceReInit` (`SetPhysicsAsset(pa, false)`) whenever the mesh already has live simulating bodies or opened cuts, and lethal-hit / ragdoll-wait grab detection (`enemies.grab_now(true)`) now catches fresh grab contacts immediately so fast finishers defer torso/head cuts until release.
@@ -29,7 +33,7 @@
 ## 0.8.1
 
 - Fixed CNS replacement faces disappearing when the camera approaches Eve's severed head: `face_of` now respects `bHiddenInGame` and falls back to eyelid-morph matching, and beheadings tie and expand the face component's render bounds (`bUseBoundsFromMasterPoseComponent` and `BoundsScale`, restored on recovery) so the detached face is not frustum-culled when her body leaves the view.
-- Fixed exposed skin on outfits never showing blood with **Blood and Dirt** enabled: `stains.lua` now enables the `isPcChar` blood gate and applies the game's tiling `bloodTile` mask (`BloodTile = 8`) on `MA_Skin_EVE` / `MA_Skin` body material slots via a dynamic material instance, restoring the original materials when turned off.
+- Fixed exposed skin on outfits never showing blood with **Blood and Dirt** enabled (adapted from **iJYeah**'s contribution): `stains.lua` now enables the `isPcChar` blood gate and applies the game's tiling `bloodTile` mask (`BloodTile = 8`) on `MA_Skin_EVE` / `MA_Skin` body material slots via a dynamic material instance, restoring the original materials when turned off.
 - Eliminated per-tick `sbslice.cut` disk I/O behind cross-system stuttering: `sbslice.dll` and `gore_native.lua` now pass command replies through a pre-allocated in-memory `FString` buffer on an unused debug CDO (falling back to `sbslice.cut` only for oversized replies), removing 40-70 synchronous file delete/write/read cycles per second from the game thread.
 
 ## 0.8.0
