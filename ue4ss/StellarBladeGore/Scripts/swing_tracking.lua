@@ -8,15 +8,24 @@ local function swing_bones(m, cls)
   local n = try(function() return m:GetNumBones() end) or 0
   if n <= 0 then return {} end
   local names, ranked = {}, {}
+  local headBlade = cls and tostring(cls):find("CH_M_NA_13", 1, true) ~= nil
   for i = 0, n - 1 do
     local nm = try(function() return m:GetBoneName(i):ToString() end)
     if nm then
       names[#names + 1] = nm
       local low = nm:lower()
-      for r, p in ipairs(SWING_NAMES) do
-        if low:find(p, 1, true) and not low:find("finger") and not low:find("twist") then
-          ranked[#ranked + 1] = { nm, r }
-          break
+      if not low:find("finger", 1, true) and not low:find("twist", 1, true)
+        and not low:find("_point", 1, true) and not low:find("_poing", 1, true) then
+        local matched = false
+        for r, p in ipairs(SWING_NAMES) do
+          if low:find(p, 1, true) then
+            ranked[#ranked + 1] = { nm, r }
+            matched = true
+            break
+          end
+        end
+        if not matched and headBlade and low:find("head", 1, true) then
+          ranked[#ranked + 1] = { nm, 1 }
         end
       end
     end

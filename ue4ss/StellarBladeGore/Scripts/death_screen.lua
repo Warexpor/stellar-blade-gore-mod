@@ -25,7 +25,7 @@ function screen.reset() dead_hud.scans, dead_hud.made, dead_hud.found, dead_hud.
 -- (screen.revive)
 function screen.hiding(t)
   local tune = get_tune()
-  if screen.frozen then return true end
+  if screen.frozen or screen.deadHeld then return true end
   if screen.shown then return false end
   if goreCtx.customrag and goreCtx.customrag.active() then return false end
   local m = tune.deathScreen

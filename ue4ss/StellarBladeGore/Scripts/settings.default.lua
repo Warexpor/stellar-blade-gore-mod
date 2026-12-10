@@ -49,6 +49,7 @@ return {
       overrideTargets = false, -- optional weighted choice of local smash type instead of hit-based type
       targetWeights = { limb = 1, head = 1, torso = 1 }, -- relative weights; all 0 falls back to hit targeting
       always = false,          -- every death smashes, regardless of the blow (to try it out)
+      finisherSlams = true,    -- grab finishers slamming her into the ground after HP=0 smash her body (or head if waist-cut)
     },
     laserCut = true,           -- a laser trap death cuts along the beam, everything it went through (false: the odds)
     asyncLoad = true,          -- the cuts' effects, materials and sounds loaded ahead by the game's async loader
@@ -210,6 +211,30 @@ return {
                                -- "ko" Korean, "ru" Russian (the menu's Mod tab sets it too)
   verboseLog = false,          -- a detailed log, for a bug report when asked for one (the log is made anew each start,
                                -- the last one kept as stellarbladegore.log.old)
+  cameraWalls = true,          -- walls stop the held death view (true) or it goes through them (false)
+  cameraRagdollWalls = true,   -- her third-person boom stops at walls while ragdolled (true) or goes through them (false)
+  kd = {                       -- Knockdown Ragdoll (F3 → Knockdown; off by default)
+    launchOn = false,
+    launchSpeed = 500,
+    launchCarry = 1.0,
+    knockback = 650,
+    knockUp = 160,
+    needGround = true,
+    buoyancy = 0,
+    invincible = false,
+    getupGrace = 0.5,
+    drag = false,
+    dragWhole = true,
+    dragGrip = 0.8,
+    dragPin = true,
+    dragPinFollow = 1.0,
+    dragStretch = 700,
+    stillBody = false,
+    getupStyle = "instant",
+    hitCount = 0,
+    autoGetup = 6.0,
+    getupKeyOn = false,
+  },
   dev = false,                 -- test keys (F5-F11, Insert, Delete, Home, End, Page Up, Page Down), the enemy spawner, the glass
                                -- cannon mode (Page Down) and the schema dump on first start; see the README
 }

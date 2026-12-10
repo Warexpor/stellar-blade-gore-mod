@@ -630,6 +630,110 @@ function M.death_cut(pawn, mesh)
   return { kind = c, part = part, bone = bone, t = os.clock() }
 end
 
+function M.hp_now(pawn)
+  if not valid(pawn) then return nil end
+  local r = try(function() return ctx.gore.command("vr" .. hex(pawn)) end)
+  if type(r) ~= "string" then return nil end
+  local s = r:gsub("maxhp=", "MX="):gsub("maxshield=", "MS=")
+  local hp = tonumber(s:match("hp=([%d%.]+)"))
+  local mhp = tonumber(r:match("maxhp=([%d%.]+)"))
+  if hp then return hp, mhp end
+  return nil, mhp
+end
+
+function M.hp_set(pawn, hp)
+  if not (valid(pawn) and type(hp) == "number") then return "no pawn or no HP" end
+  return ctx.gore.command(string.format("vw%s,%x", hex(pawn), S_HP), v(hp))
+end
+
+function M.hp_text()
+  local w = valid(st.barHud) and st.barHud or nil
+  if not valid(w) then
+    for i = #(st.hudMade or {}), 1, -1 do
+      local x = st.hudMade[i]
+      if valid(x) and try(function() return x.TextBlock_HPInfo end) ~= nil then w = x; break end
+    end
+  end
+  if not valid(w) then return nil end
+  local t = try(function() return w.TextBlock_HPInfo:GetText():ToString() end)
+  if type(t) ~= "string" then return nil end
+  t = t:gsub(",", "")
+  local cur, mx = t:match("([%d%.]+)%s*/%s*([%d%.]+)")
+  cur, mx = tonumber(cur), tonumber(mx)
+  if cur and mx and mx > 0 then return cur, mx end
+  return nil, mx
+end
+
+M.hud_dump = hud_probe
+
+function M.kill_now(pawn)
+  return game_call(pawn, "ClientBroadcast_ActorDead", 0, "guid", 0, 0, 0, 0, false, false)
+end
+
+function M.give_hp(pawn, pct)
+  if not (valid(pawn) and type(pct) == "number") then return "no pawn or no share" end
+  local _, mhp = M.hp_now(pawn)
+  mhp = mhp or text_mhp()
+  if not mhp then return "no MaxHP on the HUD" end
+  return M.hp_set(pawn, pct * mhp)
+end
+
+local fnd = { next = 0, cands = nil, of = nil, barPct = nil, barAt = nil, hitAt = nil, said = 0, raw = nil }
+function M.stats_found() return st.found == true end
+function M.stats_find(pawn, mesh)
+  if st.found then return true end
+  if not (ctx and ctx.gore and ctx.gore.state and ctx.gore.state() == "ready") then return false end
+  if not valid(pawn) then return false end
+  local now = os.clock()
+  if now < (fnd.next or 0) then return false end
+  fnd.next = now + 0.25
+  local gore, addr = ctx.gore, hex(pawn)
+  if not (fnd.cands and fnd.of == addr) then
+    local r = try(function() return gore.command("vs" .. addr) end)
+    fnd.of, fnd.cands, fnd.hitAt, fnd.barPct, fnd.barAt = addr, nil, nil, nil, nil
+    if type(r) == "string" then fnd.cands = tonumber(r:match("cands=(%d+)")) end
+    if fnd.said < 3 then
+      fnd.said = fnd.said + 1
+      log("KD: looking for her HP in memory (sbslice): " .. tostring(r))
+    end
+    if not fnd.cands then fnd.of = nil end
+    return false
+  end
+  local pct = bar_pct(true)
+  if type(pct) == "number" and pct > 0.02 and pct < 0.995 then
+    if fnd.barPct and math.abs(pct - fnd.barPct) < 0.004 and now - (fnd.barAt or 0) > 0.1 then
+      fnd.barAt = now
+      local r = try(function() return gore.command(string.format("vd%s,3", addr), v(pct)) end)
+      if type(r) == "string" and r:match("^ok") then
+        st.found = true
+        log("KD: her HP found in memory by bar reading (" .. r .. ")")
+        return true
+      end
+      if type(r) == "string" and fnd.raw ~= r and not r:match("^more") and fnd.said < 8 then
+        fnd.raw, fnd.said = r, fnd.said + 1
+        log("KD: her HP search (bar): " .. r)
+      end
+    end
+    fnd.barPct, fnd.barAt = pct, now
+  end
+  local m = ctx.mesh_hit and ctx.mesh_hit()
+  local hit = m and m.t and m.t ~= fnd.hitAt and now - m.t < 1.5
+  if hit then fnd.hitAt = m.t end
+  local r = try(function() return gore.command(string.format("vd%s,%d", addr, hit and 1 or 0)) end)
+  if type(r) == "string" then
+    if r:match("^ok") then
+      st.found = true
+      log("KD: her HP found in memory (" .. r .. ")")
+      return true
+    end
+    if not r:match("^more") and fnd.raw ~= r and fnd.said < 8 then
+      fnd.raw, fnd.said = r, fnd.said + 1
+      log("KD: her HP search: " .. r)
+    end
+  end
+  return false
+end
+
 -- the mod's own death is over and she is up: full HP again, followed again
 function M.revived(pawn)
   st.barSeen = nil

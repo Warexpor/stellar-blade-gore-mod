@@ -44,15 +44,16 @@ end
 function sw.after_step(S, g)
   return sw.after_steps(S, g)[1]
 end
-local function hit_step(pawn, mesh, S, best, g, c, gore, segs)
+local function hit_step(pawn, mesh, S, best, g, c, gore, segs, finisher)
   local hist = S.hist
+  local tag = finisher and "finisher follow-up" or "after death"
   if ah.blunt or os.clock() - ah.t0 < (c.from or 0.6) then
     -- (the killing swing's own follow-through, and a blunt-ragdoll death: never a hit. Told once a death: a second
     -- hit right after it that cut nothing left no line at all, playtest)
     if best and not ah.blunt and not ah.toldSoon then
       ah.toldSoon = true
-      log(string.format("after death: %s's %s at %.0f cm/s %.1f s in: too soon after the death, not a hit",
-        tostring(S.who), best.name, best.v, os.clock() - ah.t0))
+      log(string.format("%s: %s's %s at %.0f cm/s %.1f s in: too soon after the death, not a hit",
+        tag, tostring(S.who), best.name, best.v, os.clock() - ah.t0))
     end
     return
   end
@@ -132,7 +133,10 @@ local function hit_step(pawn, mesh, S, best, g, c, gore, segs)
   local mn = not atk and en and en.montage_of and goreCtx.held(S.k) and select(3, en.montage_of(S.actor))
   -- Some enemies attack through their animation graph without a montage. Require a much faster weapon motion
   -- relative to the actor for those, so walking past her with a stationary weapon still cannot cut.
-  if not atk and not mn and relative and relative >= (c.noMontageSpeed or 1500) then
+  -- Inside a post-lethal finisher Show (no montage), any fast weapon/hand swing reaching her body counts as a follow-up.
+  if not atk and finisher and best.v >= (c.minSpeed or 500) then
+    atk = "finisher follow-up"
+  elseif not atk and not mn and relative and relative >= (c.noMontageSpeed or 1500) then
     atk = "fast swing without montage"
   end
   if not atk or best.v < (c.minSpeed or 500) then
@@ -176,11 +180,11 @@ local function hit_step(pawn, mesh, S, best, g, c, gore, segs)
     at = { X = at.X - k * n.X, Y = at.Y - k * n.Y, Z = at.Z - k * n.Z }
   end
   local ncut, split = gore.cuts_on(mesh)
-  log(string.format("after death (%.1f s in): %s's %s at %.0f cm/s passed %.0f cm from her %s, hit %d%s%s",
-    os.clock() - ah.t0, tostring(S.who), best.name, best.v, d, bone, ah.n,
+  log(string.format("%s (%.1f s in): %s's %s at %.0f cm/s passed %.0f cm from her %s, hit %d%s%s",
+    tag, os.clock() - ah.t0, tostring(S.who), best.name, best.v, d, bone, ah.n,
     c.max and string.format(" of %d", c.max) or "",
     split and ", she is split: blood only" or ""))
-  if atk == "fast swing without montage" then log(string.format("after death: no montage; relative weapon speed %.0f cm/s", relative)) end
+  if atk == "fast swing without montage" then log(string.format("%s: no montage; relative weapon speed %.0f cm/s", tag, relative)) end
   gore.on_hit(pawn, mesh, at)
   if split then return true end
   gore.aim(dir)
@@ -191,28 +195,62 @@ local function hit_step(pawn, mesh, S, best, g, c, gore, segs)
   local h = { t = os.clock(), loc = at, dir = dir, fwd = fwd or dir, n = n, how = how, push = dir, attack_dir = 0,
     bone = bone, wbone = best.name, noSplit = ncut > 0, attacker = S.who, attackerClass = S.cls, weaponNames = weaponNames }
   -- a blunt follow-up smashes as projectiles do: a second hammer blow after the upper body went
-  -- smashed the lower body instead of leaving blood-only (Marionette hair excluded: sharp, cuts)
-  if (g.smash or {}).enabled == true and sw.blunt_of then
-    local okb, blunt = pcall(sw.blunt_of, h)
+  -- smashed the lower body instead of leaving blood-only (Marionette hair excluded: sharp, cuts).
+  -- A high-speed bare-hand ground slam during a post-lethal grab finisher also smashes, even on blade-aliased enemies like Stalker.
+  local bareHand = #weaponNames == 0 and best.name and best.name:lower():find("hand", 1, true) ~= nil
+    and not best.name:lower():find("hair", 1, true)
+  local slamSpeed = (g.smash or {}).finisherSlamSpeed or 1000
+  local capZ = finisher and bareHand and try(function() return pawn:K2_GetActorLocation().Z end) or nil
+  local nearFloor = capZ and at and at.Z <= capZ - 35
+  local groundSlam = finisher and (g.smash or {}).finisherSlams ~= false and bareHand and best.v >= slamSpeed
+    and ((dir and dir.Z <= -0.35) or nearFloor or best.v >= 1500)
+  if (g.smash or {}).enabled == true and (groundSlam or sw.blunt_of) then
+    local okb, blunt = true, groundSlam
+    if not blunt and sw.blunt_of then okb, blunt = pcall(sw.blunt_of, h) end
     if okb and blunt then
       gore.aim(dir)
-      local oks, made = pcall(gore.smash, pawn, mesh,
-        { loc = at, dir = dir, push = dir, attacker = S.who, src = "after death blunt " .. tostring(best.name) }, "after")
-      if oks and made then log(string.format("after death: %s's %s smashed her %s", tostring(S.who), best.name, bone)); return true end
-      if not oks then log("after death: smash failed: " .. tostring(made)) end
+      local smashLoc = at
+      if groundSlam and gore.already_cut then
+        local targetBone = not gore.already_cut(mesh, "Bip001-Spine1") and "Bip001-Spine1"
+          or (not gore.already_cut(mesh, "Bip001-Head") and "Bip001-Head") or nil
+        local bodyAt = targetBone and try(function() return vof(mesh:GetSocketLocation(FName(targetBone))) end) or nil
+        if bodyAt then smashLoc = bodyAt end
+      end
+      local smashHit = { loc = smashLoc, dir = dir, push = dir, attacker = S.who,
+        src = (groundSlam and "finisher ground slam " or (finisher and "finisher follow-up blunt " or "after death blunt ")) .. tostring(best.name) }
+      local oks, made = pcall(gore.smash, pawn, mesh, smashHit, "after")
+      if oks and made then
+        if finisher then
+          ah.finisherCut = true
+          if groundSlam then ah.groundSlammed = true end
+        end
+        log(string.format("%s: %s's %s smashed her %s%s", tag, tostring(S.who), best.name, bone,
+          groundSlam and " (ground slam)" or ""))
+        return true
+      end
+      if not oks then log(tag .. ": smash failed: " .. tostring(made)) end
     end
   end
-  if gore.blow(pawn, mesh, h, "after") then return true end
-  log("after death: the hit didn't cut: blood only")
+  if finisher then h.early, h.grab = true, true end
+  local cutOk = gore.blow(pawn, mesh, h, "after")
+  if finisher then
+    h.early, h.grab = nil, nil
+    gore.held, gore.held_sword = {}, nil
+  end
+  if cutOk then
+    if finisher then ah.finisherCut = true end
+    return true
+  end
+  log(tag .. ": the hit didn't cut: blood only")
   return true
 end
 
-local function hits_after(pawn, mesh)
+local function hits_after(pawn, mesh, finisher)
   local tune, gore, swing = get_tune(), get_gore(), get_swing()
   local g = tune.gore or {}
   local c = g.afterHits or {}
   if not gore then return end
-  local q = ah.projectiles
+  local q = not finisher and ah.projectiles or nil
   if q and #q > 0 then
     local now = os.clock()
     while q[1] and now - q[1].t > 1.5 do table.remove(q, 1) end
@@ -239,8 +277,18 @@ local function hits_after(pawn, mesh)
     if steps[1] and steps[1].v < (g.swingMinSpeed or 300) then
       ah.armedBy[x.addr or 0] = true
     else
+      local slamSpeed = (g.smash or {}).finisherSlamSpeed or 1000
+      local capZ = finisher and ah.grabBone and try(function() return pawn:K2_GetActorLocation().Z end) or nil
       for _, st in ipairs(steps) do
-        if st.v >= (g.swingMinSpeed or 300) then candidates[#candidates + 1] = { step = st, tracker = x } end
+        local isGrabHand = finisher and not st.steps and ah.grabBone and st.name == ah.grabBone
+          and (not ah.grabAddr or x.addr == ah.grabAddr)
+        local dstep = isGrabHand and st.p and st.q and unit(sub(st.q, st.p)) or nil
+        local isSlam = isGrabHand and st.v >= slamSpeed
+          and ((dstep and dstep.Z <= -0.35) or (capZ and st.q and st.q.Z <= capZ - 35) or st.v >= 1500)
+        local skipGrabHand = isGrabHand and not isSlam
+        if not skipGrabHand and st.v >= (g.swingMinSpeed or 300) then
+          candidates[#candidates + 1] = { step = st, tracker = x }
+        end
       end
     end
   end
@@ -255,7 +303,7 @@ local function hits_after(pawn, mesh)
     return sw.after_segments(mesh, cut)
   end) or nil
   for _, hit in ipairs(candidates) do
-    if hit_step(pawn, mesh, hit.tracker, hit.step, g, c, gore, segs) then return end
+    if hit_step(pawn, mesh, hit.tracker, hit.step, g, c, gore, segs, finisher) then return end
   end
   if #candidates == 0 then
     -- an attack was ordered at her body but no weapon trail reached geometry: told, capped, never silent (an ordered

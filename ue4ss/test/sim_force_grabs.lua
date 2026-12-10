@@ -100,7 +100,18 @@ local dyn_grab = node("?", { "M_Crawler_ComboGrab" },
   { full = "SBBTTask_SbUseSkill /Game/Art/Character/Monster/CH_M_NA_22.CH_M_NA_22_Blueprint_C_2147480323:SBBTTask_SbUseSkill_9" })
 local dyn_swing = node("?", { "M_Crawler_ClawAttack" },
   { full = "SBBTTask_SbUseSkill /Game/Art/Character/Monster/CH_M_NA_22.CH_M_NA_22_Blueprint_C_2147480323:SBBTTask_SbUseSkill_4" })
-F.classes["SBBTTask_SbUseSkill"] = { raven_slash, raven_grab, raven_evade, saw_grab, saw_swing, lion_swing, elem_only, unwritable, raven_charge, saw_ranged, dyn_grab, dyn_swing }
+-- runtime-instanced BehaviorTreeManager nodes (dot before SBBTTask): group by skill enemy prefix, never mix enemies in "?"
+local btm_saw_grab = node("BTM", { "M_Sawshark_LS01_DoubleGrab" },
+  { full = "SBBTTask_SbUseSkill /Game/Art/BG/WorldMap/Dungeon_P/Matrix_XI.Matrix_XI:AISystem_1.BehaviorTreeManager_2.SBBTTask_SbUseSkill_1" })
+local btm_saw_swing = node("BTM", { "M_Sawshark_S01_RightSwing" },
+  { full = "SBBTTask_SbUseSkill /Game/Art/BG/WorldMap/Dungeon_P/Matrix_XI.Matrix_XI:AISystem_1.BehaviorTreeManager_2.SBBTTask_SbUseSkill_2" })
+local btm_cricket_swing = node("BTM", { "M_Clriket_ClawAttack" },
+  { full = "SBBTTask_SbUseSkill /Game/Art/BG/WorldMap/Dungeon_P/Matrix_XI.Matrix_XI:AISystem_1.BehaviorTreeManager_2.SBBTTask_SbUseSkill_3" })
+-- scanning a non-plain grab (GrabFail) before a plain grab upgrades earlier attack nodes to the plain grab
+local jugg_fail = node("M_Jugg_AI", { "M_Jugg_GrabFail" })
+local jugg_swing = node("M_Jugg_AI", { "M_Jugg_Smash" })
+local jugg_plain = node("M_Jugg_AI", { "M_Jugg_Grab" })
+F.classes["SBBTTask_SbUseSkill"] = { raven_slash, raven_grab, raven_evade, saw_grab, saw_swing, lion_swing, elem_only, unwritable, raven_charge, saw_ranged, dyn_grab, dyn_swing, btm_saw_grab, btm_saw_swing, btm_cricket_swing, jugg_fail, jugg_swing, jugg_plain }
 
 local function skills(o)
   local out = {}
@@ -121,6 +132,9 @@ check(skills(unwritable)[1] == "M_Raven_Spin", "left alone where neither write h
 check(skills(raven_charge)[1] == "M_Raven_BetaGrab", "a lunging combo comes out a grab too")
 check(skills(saw_ranged)[1] == "M_Sawshark_RangeExplosion", "a ranged attack keeps its skill")
 check(skills(dyn_swing)[1] == "M_Crawler_ComboGrab", "pawn-made nodes group by their outer")
+check(skills(btm_saw_swing)[1] == "M_Sawshark_LS01_DoubleGrab", "BehaviorTreeManager sawshark node gets its own grab")
+check(skills(btm_cricket_swing)[1] == "M_Clriket_ClawAttack", "BehaviorTreeManager enemy without a grab is never overwritten by another enemy's grab")
+check(skills(jugg_swing)[1] == "M_Jugg_Grab", "plain grab scanned later upgrades earlier GrabFail pick")
 local origs = E.force_orig_skills()
 check(origs["M_Raven_SlashCombo"] and origs["M_Sawshark_S01_RightSwing"],
   "saved originals join aft.skills")

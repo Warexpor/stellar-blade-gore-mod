@@ -83,6 +83,8 @@ return {
                                --   death: till then it stays locked on her body; the first press after lets go of her
   cameraZoomEase = 10,         --   the zoom eases to where the wheel sets it at this rate a second (0: at once)
   cameraWallEase = 4,          --   pushed in by a wall, it eases back out at this rate a second once the way clears
+  cameraWalls = true,          --   walls stop the held death view (true) or it passes through them (false)
+  cameraRagdollWalls = true,   --   her third-person boom stops at walls while ragdolled (true) or passes through them (false)
   cameraTrack = 2.5,           --   (cameraBody off) it slides sideways after her pelvis, never up or down, closing this share of the gap a
                                --   second (smoothed, so her ragdoll's shakes don't reach it; 0: it stays put)
   cameraMove = 400,            --   WASD, Q/E (down/up) and the left stick and triggers fly it this many cm a second
@@ -441,6 +443,7 @@ return {
       --                            the meshes' own effect materials
       bareHands = true,        --   a bare hand, foot, knee or elbow swinging (no weapon mesh) is blunt
       grabPounds = true,       --   a blunt pound in an enemy's grab smashes a limb while she lives, one a pound
+      finisherSlams = true,    --   a grab finisher slamming her into the ground after HP=0 smashes her body (or head if waist-cut)
       -- names (any part, any case) of what hit her, sharp checked first: the swinging enemy's weapon meshes, its
       -- swinging bone, then the enemy's name and class. With bareHands on, an unarmed downward blow is blunt too
       sharp = { "sword", "blade", "claw", "knife", "axe", "spear", "lance", "scythe", "saw", "sickle", "katana",
@@ -1284,5 +1287,38 @@ return {
     swingBack = 0.45,          -- s of the weapon's trail looked back over at a hit
     meshHitWindow = 0.6,       -- s: else her mesh's hit this recent says where
     deathWait = 0.3,           -- s: HP 0 not taken as a death by then, the game's ActorDead is called; as long again, the mod's own death
+  },
+  kd = {                       -- Knockdown Ragdoll (knockdown.lua, F3 → Knockdown; off by default)
+    launchOn = false,          -- heavy airborne hits launch Eve into a full ragdoll
+    launchSpeed = 500,         -- cm/s threshold within launchWindow s of taking damage
+    launchWindow = 0.45,       -- s after losing HP/shield that counts as the same hit
+    launchUp = 80,             -- cm/s upward speed that qualifies without 1.2x speed
+    launchCarry = 1.0,         -- used when knockback == 0: share of her velocity carried into the ragdoll
+    launchCarryMax = 900,      -- cm/s cap for carried launch velocity
+    quickCarryMax = 2500,      -- cm/s cap for carried velocity on quick ragdoll
+    knockback = 650,           -- cm/s absolute throw speed along the blow direction (0 = use launchCarry)
+    knockUp = 160,             -- cm/s upward lift added with knockback
+    needGround = true,         -- true: only airborne hits trigger launch; false: standing hits can too
+    buoyancy = 0,              -- in water: 0 off (sinks), 1.0 neutral, 1.5 rises at ~80 cm/s
+    waterDeath = false,        -- allow ragdoll takeover on dead-water / drowning deaths
+    invincible = false,        -- 4-layer invincibility while lying in a knockdown/quick ragdoll
+    getupGrace = 0.5,          -- s invincibility remains active after getup (0 = off)
+    drag = false,              -- hold middle mouse button while ragdolled to drag bones/body
+    dragWhole = true,          -- drag moves whole body with the grabbed bone (false = pose single bone)
+    dragGrip = 0.8,            -- 0..1 body follow firmness during whole-body drag
+    dragPin = true,            -- keep grabbed point on crosshair while turning camera
+    dragPinFollow = 1.0,       -- 0..1 camera follow blend when dragPin is on
+    dragStretch = 700,         -- cm/s max relative speed of grabbed bone chain vs body
+    stillBody = false,         -- freeze animation clock & move input while ragdolled, restore on getup
+    getupStyle = "instant",    -- "instant" | "roll" | "anim" (anim is experimental and may crash)
+    hitCount = 0,              -- hits before ragdoll (0 = disabled)
+    hitWindow = 3,             -- s window for consecutive hitCount hits
+    hitDrop = 0.02,            -- minimum HP+shield drop fraction to count as a hit
+    hitDebounce = 0.4,         -- s debounce between counted hits
+    autoGetup = 6.0,           -- s until automatic getup (0 = manual only)
+    restSpeed = 35,            -- cm/s max bone speed considered settled for autoGetup
+    restHold = 1.5,            -- s settled before autoGetup triggers
+    minTime = 2.0,             -- s minimum ragdoll time before autoGetup settles
+    getupKeyOn = false,        -- allow the Knockdown Getup key (F3 → Keys, default Ctrl+F7) to stand up
   },
 }

@@ -127,13 +127,13 @@ function M.near_odds(mesh, h, hit)
 end
 
 -- whether a cut at the hit waits for her death instead of opening on her animated body now:
--- a split always does (it needs her ragdoll); in an enemy's grab her head and body do too, as the finisher still
--- poses her neck and waist (a cut opened under it read as reattached once the show moved her on). Limbs come off
--- at once, as before
+-- only a split waits (it spawns a second ragdoll copy and needs her ragdoll). Limbs, head and waist/torso
+-- cuts open at once at the hit (including during grab finishers, now that physfix and takeover preserve
+-- already-severed bodies without reattaching them) so multi-second finishers never pop her waist or head
+-- off 5 seconds late on the floor.
 function M.early_waits(kind, h)
   if not (h and h.early) then return false end
-  if kind == "limb" then return false end
-  if (kind == "head" or kind == "torso") and not h.grab then return false end
+  if kind == "limb" or kind == "head" or kind == "torso" then return false end
   return true
 end
 

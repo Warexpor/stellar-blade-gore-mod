@@ -223,5 +223,27 @@ for i=1,5 do tick6({},{}) end
 local trail=0
 for _, s in ipairs(lines) do if s:find('no weapon trail', 1, true) then trail=trail+1 end end
 check(trail == 4, 'an ordered attack with no trail is told, capped (' .. trail .. ')')
+-- Finisher bare-hand ground slam smashes even on a blade-aliased enemy (e.g. Stalker's Bip001-R-Hand slamming Eve into the floor).
+reset_at(28)
+local smashed, smashWhy, smashGrabPound = 0, nil, nil
+gore.smash = function(_, _, h, why) smashed = smashed + 1; smashWhy = why; smashGrabPound = h.grabPound; return true end
+sw.blunt_of = function() return false, "enemy alias M_Sawshark: saw" end
+tune.gore.smash = { enabled = true }
+local slamTracker = { addr = 204, k = 'k204', actor = { GetActorForwardVector = function() return v(1, 0, 0) end },
+  who = 'CH_M_NA_13_Blueprint_C', cls = 'CH_M_NA_13_Blueprint_C', bones = { 'Bip001-R-Hand' }, weapons = {},
+  hist = {
+    { t = now - 0.08, p = { v(0, 0, 120) }, origin = v(0, 0, 0) },
+    { t = now - 0.04, p = { v(0, 0, 80) },  origin = v(0, 0, 0) },
+    { t = now,        p = { v(0, 0, 0) },   origin = v(0, 0, 0) },
+  } }
+sw.list = { slamTracker }
+ah.grabBone, ah.grabAddr = 'Bip001-R-Hand', 204
+local slamPawn = { K2_GetActorLocation = function() return v(0, 0, 90) end }
+local tickFin = create(sw, ah, { held = function() return true end, enemies = { attacking = function() return false end } },
+  function() return tune end, function() return gore end, function() return swing end, try, function(vv) return vv end, len, dist, sub, dot, cross, unit, log)
+tickFin(slamPawn, {}, true)
+check(smashed == 1 and blown == 0 and smashWhy == 'after' and smashGrabPound == nil,
+  'finisher bare-hand ground slam smashes (not blade-cut) and allows head/upper-body smash')
+ah.grabBone, ah.grabAddr = nil, nil
 os.clock=clock
 print(fails==0 and 'PASS' or 'FAIL')

@@ -84,12 +84,32 @@ end
 function M.voice_as(kind)
   return vox.as and vox.as[kind] or nil
 end
+function vox.silence_pawn(pawn)
+  if not valid(pawn) then return end
+  try(function()
+    local comps = pawn:K2_GetComponentsByClass(StaticFindObject("/Script/Engine.AudioComponent"))
+    if not comps then return end
+    comps:ForEach(function(_, e)
+      local ac = e:get()
+      if valid(ac) and try(function() return ac:IsPlaying() end) then
+        local s = try(function() return ac.Sound end)
+        local n = valid(s) and try(function() return s:GetFullName() end) or ""
+        if n:lower():find("vo_", 1, true) then try(function() ac:Stop() end) end
+      end
+    end)
+  end)
+end
 function M.voice_death(pawn, mesh)
   local v = cfg().voice or {}
   local who = v.asHer ~= false and (type(v.sounds) ~= "table" or #v.sounds == 0) and M.looks_as(pawn, mesh) or nil
   vox.as = who and type(v.as) == "table" and v.as[who] or nil
   if vox.as then log("voice: she looks like " .. who .. ": her own recordings") end
   if v.enabled == false or v.cry == false then return end
+  if M.already_cut(mesh, "Bip001-Head") or (M.smashed and M.smashed.has and M.smashed.has(mesh, "Bip001-Spine1")) then
+    vox.silence_pawn(pawn)
+    log("voice: skipped (her head or upper body is already gone)")
+    return
+  end
   local list = vox.as and type(vox.as.die) == "table" and #vox.as.die > 0 and vox.list({ sounds = vox.as.die }) or vox.list(v)
   local path = vox.pick(list, v.rest or 8)
   local snd = path and load_obj(path)
@@ -99,12 +119,6 @@ function M.voice_death(pawn, mesh)
   local now = os.clock()
   if ok then vox.last[path], vox.t = now, now end
   log(string.format("voice: %s at %.2f %s", path:match("([^/.]+)$") or path, vol, how))
-  -- A lethal smash can finish before the death broadcast starts her cry. Apply the same cutoff then too;
-  -- ordinary cuts keep their existing timing (only a beheading cuts the voice).
-  local ma = try(function() return mesh:GetAddress() end)
-  for _, c in ipairs(get_cuts()) do
-    if c.addr == ma and c.smashed and (c.bone == "Bip001-Head" or c.bone == "Bip001-Spine1") then vox.cut(); break end
-  end
 end
 -- a quiet sound of hers while she convulses (convulse.lua: a moan with a spasm, a breath with a gasp): names under
 -- vox.DIR or full paths; the name played, or nil. Never while her cry still sounds, nor once her head is off
@@ -129,7 +143,8 @@ function M.voice_soft(pawn, mesh, names, vol)
   return path:match("([^/.]+)$") or path
 end
 -- her head came off: the cry, if it still sounds, fades out fast (a beheading is instant). A sharp stop clicked
-function vox.cut()
+function vox.cut(pawn)
+  if pawn then vox.silence_pawn(pawn) end
   local ac = vox.ac
   if not valid(ac) or not try(function() return ac:IsPlaying() end) then return end
   local d = (cfg().voice or {}).cutFade or 0.08

@@ -103,6 +103,7 @@ M.ROWS = {
   { key = "gore.smash.targetWeights.head", label = "      Head Smash Weight", kind = "num", min = 0, max = 100, step = 1, help = "Relative weight for a head smash in Custom Smash Mix." },
   { key = "gore.smash.targetWeights.torso", label = "      Upper-Body Smash Weight", kind = "num", min = 0, max = 100, step = 1, help = "Relative weight for an upper-body smash in Custom Smash Mix. All weights zero returns to hit targeting." },
   { key = "gore.smash.always", label = "   Smash Every Death", kind = "bool", help = "Off by default. With Blunt Smash on: every death smashes a part, whatever hit her. To try the smash out." },
+  { key = "gore.smash.finisherSlams", label = "   Finisher Ground Slams", kind = "bool", help = "On by default. When a grab finisher slams Eve into the ground after her HP hits zero, the impact smashes her body (or head if her waist is already cut)." },
   { key = "gore.laserCut", label = "Laser Cuts Along the Beam", kind = "bool", help = "A laser trap death cuts Eve along the beam that killed her: every arm, leg, her body or her head the beam's plane goes through comes off. Off: laser deaths roll the cut chances like any death with no blade seen." },
   { key = "gore.bluntRagdoll", label = "Blunt Kills Only Ragdoll", kind = "bool", help = "Off by default. A killing blow from a blunt weapon (a hammer, a fist, a stomp) cuts nothing: Eve dies a plain ragdoll, and hits after it cut nothing either. Blades still cut. Goes before Blunt Smash." },
   { key = "gore.throw", label = "Cut Piece Force", kind = "num", min = 0, max = 800, step = 25, unit = " cm/s", help = "Speed a piece flies off with when it wasn't cut by the killing blow, e.g. a hit after death (0: it just drops). The killing blow's pieces fly with the blow (deathThrow in tune.lua)." },
@@ -186,6 +187,30 @@ M.ROWS = {
   { key = "gore.lowArm.healBack", label = "   Grows Back With HP", kind = "bool", help = "Off by default. With Lose Arm at Low HP: the arm also grows back once her HP is back up to Grows Back At, however she healed (gear that restores HP on kills or over time; heal items too with No Heals or Gun off). Off: only a camp rest or her next life bring it back." },
   { key = "gore.lowArm.healAt", label = "   Grows Back At", kind = "num", min = 0.3, max = 1, step = 0.01, pct = true, help = "With Grows Back With HP: the share of her HP bar at which the arm grows back (90% by default)." },
   { key = "gore.lowArm.effect", label = "Regrow Effect", kind = "bool", help = "Grows Back With HP dissolves the arm back in with a glow. Off: it is back at once. Camp recovery restores missing parts after Eve gets up." },
+  { section = "Knockdown" },
+  { key = "kd.launchOn", label = "Launched Into Ragdoll", kind = "bool", help = "When a heavy hit throws Eve off the ground right after losing HP/shield, she enters a full ragdoll. Light hits leave her standing." },
+  { key = "kd.launchSpeed", label = "   Launched Speed", kind = "num", min = 50, max = 8000, step = 25, unit = " cm/s", help = "Minimum speed within 0.45 s of taking damage to count as launched. Default 500." },
+  { key = "kd.launchCarry", label = "   Carry Her Speed", kind = "num", min = 0, max = 5, step = 0.1, help = "Used only when Launch Speed is 0: share of her velocity carried into the ragdoll." },
+  { key = "kd.knockback", label = "   Launch Speed", kind = "num", min = 0, max = 20000, step = 100, unit = " cm/s", help = "Absolute throw speed along the blow direction when launched (0 uses Carry Her Speed instead). Default 650." },
+  { key = "kd.knockUp", label = "      Launch Lift", kind = "num", min = 0, max = 5000, step = 25, unit = " cm/s", help = "Upward speed added with the launch so she flies in an arc. Default 160." },
+  { key = "kd.needGround", label = "   Needs Airborne", kind = "bool", help = "On: only hits that knock her airborne trigger launch. Off: standing hits above Launched Speed can ragdoll her too." },
+  { key = "kd.hitCount", label = "Hits Before Ragdoll", kind = "num", min = 0, max = 20, step = 1, help = "Consecutive HP/shield hits before she is knocked into a ragdoll (0 disables hit-count trigger)." },
+  { key = "kd.autoGetup", label = "Auto Getup After", kind = "num", min = 0, max = 30, step = 0.5, unit = " s", help = "Seconds before she gets up automatically (0 = manual getup via key or Get Up Now button)." },
+  { key = "kd.getupStyle", label = "   Getup Style", kind = "list", values = { "instant", "roll", "anim" },
+    names = { instant = "Straight Up", roll = "Roll Over", anim = "Game Animation (may crash)" },
+    help = "How Eve gets up: Straight Up hands back to the game blend at once, Roll Over applies a physics roll, Game Animation plays Getup_* (experimental, may crash)." },
+  { key = "kd.getupKeyOn", label = "Getup Key", kind = "bool", help = "Allows the Knockdown Getup key (F3 → Keys, default Ctrl+F7) to stand Eve up from a knockdown ragdoll." },
+  { button = "call", call = "kd.quickGetup", label = "Get Up Now", help = "Gets Eve up from a knockdown or quick ragdoll immediately." },
+  { key = "kd.buoyancy", label = "Water Buoyancy", kind = "num", min = 0, max = 6, step = 0.05, unit = "x", help = "In water, submerged bones float: 1.0 holds depth, 1.5 rises gently, 0 sinks." },
+  { key = "kd.invincible", label = "Invincible in Ragdoll", kind = "bool", help = "Protects Eve while lying in a knockdown or quick ragdoll (damage flag, NoDamage/Immortal states, and temporary laser/dead-water disarming)." },
+  { key = "kd.getupGrace", label = "   Invincible After Getup", kind = "num", min = 0, max = 3, step = 0.1, unit = " s", help = "Seconds invincibility stays active after getup so a hazard at the getup spot does not kill her immediately." },
+  { key = "kd.drag", label = "Drag Ragdoll With Mouse", kind = "bool", help = "Hold the middle mouse button while ragdolled to grab and drag the bone nearest the crosshair." },
+  { key = "kd.dragWhole", label = "   Move Her Whole Body", kind = "bool", help = "On: dragging any bone moves her whole body. Off: moves only the grabbed bone chain for posing." },
+  { key = "kd.dragGrip", label = "      How Firmly She Is Held", kind = "num", min = 0, max = 1, step = 0.05, help = "0..1 body follow firmness during whole-body drag (1 = rigid follow, lower = lighter trail)." },
+  { key = "kd.dragStretch", label = "      Max Bone Chain Speed", kind = "num", min = 100, max = 4000, step = 50, unit = " cm/s", help = "Caps relative speed of the grabbed bone chain vs her body so limbs do not stretch like rubber. Default 700." },
+  { key = "kd.dragPin", label = "   Hold Grabbed Point On Crosshair", kind = "bool", help = "Keeps the grabbed point pinned to the crosshair as you turn the camera." },
+  { key = "kd.dragPinFollow", label = "      Crosshair Camera Follow", kind = "num", min = 0, max = 1, step = 0.05, help = "How strongly the pinned drag point follows camera rotation (1 = locked to crosshair, 0 = anchored)." },
+  { key = "kd.stillBody", label = "Keep Her Own Body Still In Ragdoll", kind = "bool", help = "Freezes Eve's underlying animation clock and move input while ragdolled so no unseen footsteps or capsule walking occur." },
   { section = "Spawner", dev = true },
   { key = "spawner.count", label = "Spawn Count", kind = "num", min = 1, max = 9, step = 1, dev = true, help = "How many each Spawn makes, in a row across in front of her." },
   { button = "call", call = "enemies.spawn_pick", label = "Spawn", dev = true, help = "The picked NPC, Spawn Count of them in front of her, facing her." },
@@ -370,6 +395,7 @@ end
 -- Visual dependencies only: dim an unavailable child without hiding it or changing its saved value.
 M.DEPENDS = {
   ["gore.smash.always"] = { { "gore.smash.enabled", true } },
+  ["gore.smash.finisherSlams"] = { { "gore.smash.enabled", true } },
   ["gore.smash.fullBody"] = { { "gore.smash.enabled", true } },
   ["gore.smash.fullBodyChance"] = { { "gore.smash.enabled", true }, { "gore.smash.fullBody", true } },
   ["gore.smash.overrideTargets"] = { { "gore.smash.enabled", true } },
@@ -415,6 +441,12 @@ for _, key in ipairs({ "cameraMouse", "cameraStick", "cameraInvertY", "cameraBod
 end
 M.DEPENDS.cameraBodyBone = { { "cameraStill", true }, { "cameraBody", true } }
 M.DEPENDS.cameraTrack = { { "cameraStill", true }, { "cameraBody", false } }
+M.DEPENDS["kd.dragWhole"] = { { "kd.drag", true } }
+M.DEPENDS["kd.dragGrip"] = { { "kd.drag", true }, { "kd.dragWhole", true } }
+M.DEPENDS["kd.dragStretch"] = { { "kd.drag", true } }
+M.DEPENDS["kd.dragPin"] = { { "kd.drag", true } }
+M.DEPENDS["kd.dragPinFollow"] = { { "kd.drag", true }, { "kd.dragPin", true } }
+M.DEPENDS["kd.getupGrace"] = { { "kd.invincible", true } }
 M.DEPENDS["spawner.id"] = { { "spawner.pick", "custom" } }
 M.DEPENDS["spawner.infight"] = { { "spawner.hostile", "hostile" } }
 function M.dimmed(row)
@@ -439,7 +471,8 @@ function M.group_rows(rows)
   after("gore.smash.targetWeights.head", "gore.smash.targetWeights.limb")
   after("gore.smash.targetWeights.torso", "gore.smash.targetWeights.head")
   after("gore.smash.always", "gore.smash.targetWeights.torso")
-  after("gore.bluntRagdoll", "gore.smash.always")
+  after("gore.smash.finisherSlams", "gore.smash.always")
+  after("gore.bluntRagdoll", "gore.smash.finisherSlams")
   after("reviveAt", "deathScreen")
   after("enemies.cutChance", "enemies.enabled")
   return rows

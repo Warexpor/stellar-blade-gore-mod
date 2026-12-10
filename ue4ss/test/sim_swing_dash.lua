@@ -54,6 +54,42 @@ end
 local sw = of({ hist = swing_hist(), bones = { "Bip001-R-Hand" }, who = "Grub", k = 1, actor = actor }, nil)
 check(sw ~= nil and math.abs(sw.speed - 500) < 5, "the swing reads at its own speed (" .. tostring(sw and sw.speed) .. ")")
 check(sw ~= nil and sw.dir ~= nil and sw.dir.Z > 0.9, "the swing points up with the hand, not with the dash")
+
+-- bone-only spatial scoring (Stalker / no-weapon-mesh enemies): a bone passing through her head/chest beats
+-- a faster bone whipping far away near her calf, and a bone that completely misses her returns nil.
+local SWING_AT = {
+  { "Bip001-Head", 15 },
+  { "Bip001-Spine1", 20 },
+  { "Bip001-L-Calf", 0 },
+}
+local ofSpatial = dofile("ue4ss/Mods/StellarBladeGore/Scripts/swing_selection.lua")(
+  settings, function() return true end, function(f) local ok, r = pcall(f); if ok then return r end end,
+  function(x) return x end, SWING_AT, sub, dot, dist, len, unit, cross, function() end)
+local evePose = {
+  ["Bip001-Head"] = { t = v(0, 0, 155) },
+  ["Bip001-Spine1"] = { t = v(0, 0, 100) },
+  ["Bip001-L-Calf"] = { t = v(0, 0, 35) },
+}
+local eveMesh = F.obj("EveMesh", "SkeletalMeshComponent", {
+  GetSocketLocation = function(_, b) return evePose[tostring(b)] and evePose[tostring(b)].t or v(0, 0, 0) end
+})
+local sawHist = {
+  { t = t0 - 0.15, p = { v(0, -120, 35), v(0, -35, 190) }, origin = v(100, 0, 0), pose = evePose },
+  { t = t0 - 0.10, p = { v(0, -230, 35), v(0, -5, 160) }, origin = v(100, 0, 0), pose = evePose },
+  { t = t0 - 0.05, p = { v(0, -340, 35), v(0, 25, 130) }, origin = v(100, 0, 0), pose = evePose },
+}
+local sawHit = ofSpatial({ hist = sawHist, bones = { "Bip001-L-Hand", "Bip001-Head" }, who = "Sawshark", k = 1, actor = actor }, eveMesh)
+check(sawHit ~= nil and sawHit.bone == "Bip001-Head" and sawHit.part == "Bip001-Head",
+  "bone passing through her head beats faster hand far away (" .. tostring(sawHit and sawHit.bone) .. " -> " .. tostring(sawHit and sawHit.part) .. ")")
+
+local missHist = {
+  { t = t0 - 0.15, p = { v(0, -150, 35) }, origin = v(100, 0, 0), pose = evePose },
+  { t = t0 - 0.10, p = { v(0, -260, 35) }, origin = v(100, 0, 0), pose = evePose },
+  { t = t0 - 0.05, p = { v(0, -370, 35) }, origin = v(100, 0, 0), pose = evePose },
+}
+local missHit = ofSpatial({ hist = missHist, bones = { "Bip001-L-Hand" }, who = "Sawshark", k = 1, actor = actor }, eveMesh)
+check(missHit == nil, "bone-only swing far from Eve is rejected instead of snapping onto her calf")
+
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end
 check(#F.errors == 0, "no engine simulation errors")
 print(fails == 0 and "PASS" or "FAIL")
