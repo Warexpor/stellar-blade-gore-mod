@@ -96,5 +96,50 @@ check(not E.grab_holds(g, pawn, herMesh), "its montage over: let go")
 raven.__freed = true
 check(not E.grab_holds(g, pawn, herMesh), "a freed grabber is dropped before inspecting its montage")
 
+-- large monsters while Eve's movement is locked (MOVE_None): Sawshark (44 cm from head), Skull Juggernaut (96 cm
+-- from pelvis, 390 cm actor distance), and Hedge Boar Brute (movement-locked attacker fallback / Xtra-Hand)
+local move = { MovementMode = 1 }
+pawn.CharacterMovement = move
+
+local jugHand = { X = 96, Y = 0, Z = 100 }
+local jmesh = F.obj("JugMesh", "SkeletalMeshComponent")
+jmesh.GetSocketLocation = function(_, b)
+  if tostring(b) == "Bip001-L-Hand" then return jugHand end
+end
+jmesh.GetAnimInstance = function() return { GetCurrentActiveMontage = function() return nil end } end
+local jug = F.obj("CH_M_NA_15_Blueprint_C_1", "CH_M_NA_15_Blueprint_C", { Mesh = jmesh })
+jug.K2_GetActorLocation = function() return { X = 390, Y = 0, Z = 100 } end
+chars[1] = { obj = jug, addr = jug:GetAddress(), cls = "CH_M_NA_15_Blueprint_C", k = { obj = jug } }
+
+-- walking past a giant monster: 96 cm is NOT a grab
+run(0.6)
+check(E.grab_now() == nil and E.grab_probe(pawn, herMesh, "CH_M_NA_15_Blueprint_C") == nil,
+  "walking past a large monster at 96 cm hand distance: not a grab")
+
+-- movement locked (MOVE_None, grab animation): Skull Juggernaut at 96 cm IS detected by both probe and tick
+move.MovementMode = 0
+local jp = E.grab_probe(pawn, herMesh, "CH_M_NA_15_Blueprint_C")
+check(jp ~= nil and jp.cls == "CH_M_NA_15_Blueprint_C" and E.grab_holds(jp, pawn, herMesh),
+  "Skull Juggernaut grab (96 cm, MOVE_None) detected immediately by grab_probe and held")
+run(0.6)
+check(E.grab_now() ~= nil and E.grab_now().cls == "CH_M_NA_15_Blueprint_C",
+  "Skull Juggernaut grab (96 cm, MOVE_None) tracked by grab_tick")
+
+-- Hedge Boar Brute with no Bip001 hand near torso while MOVE_None: movement-locked attacker fallback
+local bmesh = F.obj("BruteMesh", "SkeletalMeshComponent")
+bmesh.GetSocketLocation = function() return { X = 300, Y = 0, Z = 100 } end
+bmesh.GetAnimInstance = function() return { GetCurrentActiveMontage = function() return nil end } end
+local brute = F.obj("CH_M_NA_43_Blueprint_C_1", "CH_M_NA_43_Blueprint_C", { Mesh = bmesh })
+brute.K2_GetActorLocation = function() return { X = 370, Y = 0, Z = 100 } end
+chars[1] = { obj = brute, addr = brute:GetAddress(), cls = "CH_M_NA_43_Blueprint_C", k = { obj = brute } }
+local bp = E.grab_probe(pawn, herMesh, "CH_M_NA_43_Blueprint_C")
+check(bp ~= nil and bp.locked == true and E.grab_holds(bp, pawn, herMesh),
+  "Hedge Boar Brute grab (MOVE_None, attacker fallback) detected and held while locked")
+local np = E.grab_probe(pawn, herMesh, nil)
+check(np ~= nil and np.cls == "CH_M_NA_43_Blueprint_C" and np.locked == true,
+  "no-blade grab (MOVE_None, nil attackerCls) falls back to nearest hostile enemy within GRAB_NEAR")
+move.MovementMode = 1
+check(not E.grab_holds(bp, pawn, herMesh), "movement-locked grab releases once movement returns")
+
 check(#F.errors == 0, "no errors (" .. table.concat(F.errors, "; ") .. ")")
 print(fails == 0 and "PASS" or "FAIL")

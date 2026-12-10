@@ -2652,6 +2652,8 @@ local function stage_open(q)
   -- give it the death ragdoll's profile until she recovers (her own bodies stay kinematic)
   local world = ""
   local still = try(function() return q.mesh:IsSimulatingPhysics(FName("Bip001-Pelvis")) end) ~= true
+  local holdUpper = q.bone == "Bip001-Spine1" and still and not q.smash and not enemy.cur
+    and ((q.hit and q.hit.grab) or (ctx.grab_info and ctx.grab_info() ~= nil))
   if still and enemy.cur then
     -- an enemy's corpse not simulating (yet): the ragdoll's profile, nothing to put back
     try(function() q.mesh:SetCollisionProfileName(FName("Ragdoll"), true) end)
@@ -2702,8 +2704,71 @@ local function stage_open(q)
   for _, c in ipairs(q.c.kept or {}) do skip[c] = true end
   local tops = M.break_limb(q.mesh, q.bone, q.c.at, skip)
   q.entry.opened, q.entry.kept = true, q.c.kept
+  if holdUpper then
+    -- Waist cut while held in a grab: keep the severed upper body carried in the grabbing enemy's hand via a
+    -- PhysicsConstraintComponent (falling back to a loose tether on Bip001-Spine if the enemy hand has no physics body),
+    -- so her upper body rides the grab animation down into the ground slam instead of falling out of his grip.
+    local cls = try(function() return StaticFindObject("/Script/Engine.PhysicsConstraintComponent") end)
+    local gi = ctx.grab_info and ctx.grab_info() or nil
+    local anchorComp, anchorBone, childBone, howHold = nil, nil, "Bip001-Spine2", nil
+    if gi and valid(gi.mesh) and gi.bone then
+      local epa = ctx.physics_of and ctx.physics_of(gi.mesh)
+      local ehas = {}
+      if valid(epa) then
+        try(function() epa.SkeletalBodySetups:ForEach(function(_, e) local bs = e:get(); if valid(bs) then ehas[bs.BoneName:ToString()] = true end end) end)
+      end
+      local eb = gi.bone
+      while eb and not ehas[eb] do eb = parent_bone(gi.mesh, eb) end
+      if eb then
+        anchorComp, anchorBone = gi.mesh, eb
+        howHold = string.format("upper body held by %s's %s", tostring(gi.cls or "enemy"), eb)
+      end
+    end
+    if not anchorComp then
+      anchorComp, anchorBone, childBone = q.mesh, "Bip001-Spine", "Bip001-Spine1"
+      howHold = "upper body tethered on Bip001-Spine till grab ends"
+    end
+    local at = valid(cls) and bone_loc(q.mesh, childBone) or nil
+    local pc = at and try(function()
+      return q.pawn:AddComponentByClass(cls, false, { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = vec(0, 0, 0), Scale3D = vec(1, 1, 1) }, false)
+    end)
+    if valid(pc) then
+      hung[#hung + 1] = pc
+      local enemyHold = anchorComp ~= q.mesh
+      local prevMode, pelvisSim
+      if enemyHold then
+        -- Start pelvis + legs simulating before binding the hand constraint so the constraint attaches to live
+        -- simulating bodies and her lower half drops cleanly while the enemy's hand carries her upper body.
+        prevMode = try(function() return q.mesh.PhysicsTransformUpdateMode end)
+        try(function() q.mesh.PhysicsTransformUpdateMode = 1 end) -- ComponentTransformIsKinematic
+        try(function() q.mesh:SetAllBodiesBelowSimulatePhysics(FName("Bip001-Pelvis"), true, true) end)
+        try(function() q.mesh:WakeAllRigidBodies() end)
+      end
+      try(function() pc:K2_SetWorldLocation(at, false, {}, true) end)
+      -- ELinearConstraintMotion: 0 = LCM_Free, 1 = LCM_Limited, 2 = LCM_Locked.
+      local linMode, lin = enemyHold and 2 or 1, enemyHold and 0 or 8
+      local ang = enemyHold and 12 or 35
+      try(function() pc:SetLinearXLimit(linMode, lin) end)
+      try(function() pc:SetLinearYLimit(linMode, lin) end)
+      try(function() pc:SetLinearZLimit(linMode, lin) end)
+      try(function() pc:SetAngularSwing1Limit(1, ang) end)
+      try(function() pc:SetAngularSwing2Limit(1, ang) end)
+      try(function() pc:SetAngularTwistLimit(1, ang * 0.5) end)
+      if try(function() pc:SetConstrainedComponents(anchorComp, FName(anchorBone), q.mesh, FName(childBone)); return true end) then
+        if enemyHold then
+          pelvisSim = true
+          howHold = howHold .. " (legs dropped)"
+        end
+        M.grabHold = { pc = pc, mesh = q.mesh, addr = addr(q.mesh), prevMode = prevMode, pelvisSim = pelvisSim }
+        world = world .. ", " .. howHold
+      else
+        if prevMode ~= nil then try(function() q.mesh.PhysicsTransformUpdateMode = prevMode end) end
+        try(function() pc:K2_DestroyComponent(pc) end)
+      end
+    end
+  end
   if not enemy.cur and PARTS[q.bone] and (PARTS[q.bone].kind == "head"
-    or q.smash and PARTS[q.bone].kind == "torso") then vox.cut() end
+    or q.smash and PARTS[q.bone].kind == "torso") then vox.cut(q.pawn) end
   local broke = true
   if #tops > 0 then world = world .. ", no body on " .. q.bone .. ": broke " .. table.concat(tops, ",") end
   mark("break")
@@ -2731,7 +2796,7 @@ local function stage_open(q)
   local function fling()
     -- A smashed piece is hidden, not thrown: steering its invisible bodies into the surviving ragdoll can still
     -- feed the solver impulses. Only the spawned meat flies; no gradual-opening joint or float/throw callbacks.
-    if q.smash then return end
+    if q.smash or holdUpper then return end
     -- a killing blow sends the piece flying the way it hit her (q.fly), else it drops off away from the body; every
     -- body of the piece gets the speed (the root's alone dragged the rest, a small push)
     local throw = q.fly and (g.deathThrow or 650) or (g.throw or 250)
@@ -2807,7 +2872,7 @@ local function stage_open(q)
       later[#later + 1] = { n = 1, fn = float }
     end
   end
-  local held = not q.smash and M.hold_open(q, #tops > 0 and tops or { q.bone }, fling) or ""
+  local held = not q.smash and not holdUpper and M.hold_open(q, #tops > 0 and tops or { q.bone }, fling) or ""
   if held ~= "" then world = world .. ", " .. held else fling() end
   mark("throw")
   -- (a smash's piece is gone: its cap and stub stay hidden, it neither drips nor bleeds)
@@ -4337,6 +4402,34 @@ function M.cut_parts(mesh, lying, opened)
   return out
 end
 
+function M.upper_held(mesh)
+  local h = M.grabHold
+  return h ~= nil and (not mesh or h.addr == addr(mesh))
+end
+
+function M.pelvis_dropped(mesh)
+  local h = M.grabHold
+  return h ~= nil and h.pelvisSim == true and (not mesh or h.addr == addr(mesh))
+end
+
+function M.release_upper_held(mesh)
+  local h = M.grabHold
+  if not h or (mesh and h.addr ~= addr(mesh)) then return false end
+  M.grabHold = nil
+  if valid(h.pc) then
+    try(function() h.pc:BreakConstraint() end)
+    try(function() h.pc:K2_DestroyComponent(h.pc) end)
+  end
+  local m = valid(mesh) and mesh or (valid(h.mesh) and h.mesh or nil)
+  if m then
+    if h.prevMode ~= nil then try(function() m.PhysicsTransformUpdateMode = h.prevMode end) end
+    try(function() m:SetAllBodiesBelowSimulatePhysics(FName("Bip001-Spine1"), true, true) end)
+    try(function() m:WakeAllRigidBodies() end)
+    log("released grab-held upper body constraint")
+  end
+  return true
+end
+
 function M.rebreak_cuts(mesh)
   local a, done = addr(mesh), {}
   for _, c in ipairs(cuts) do
@@ -4346,6 +4439,7 @@ function M.rebreak_cuts(mesh)
         local skip = {}
         for _, b in ipairs(c.kept or {}) do skip[b] = true end
         M.break_limb(mesh, c.bone, at, skip)
+        try(function() mesh:SetAllBodiesBelowSimulatePhysics(FName(c.bone), true, true) end)
         done[#done + 1] = c.bone
       end
     end
@@ -4709,6 +4803,7 @@ function M.tick(pawn, tm)
     end
     return
   end
+  if ctx.kd and ctx.kd.active and ctx.kd.active() then return end
   if (ctx.tune.stains or {}).enabled == true then M.bodyBlood.clear(); M.blood_restore = nil end
   tm = tm or function() end
   M.lod_guard()
@@ -5022,6 +5117,12 @@ local function cleanup_eve(pawn, mesh, theirs)
   local sc = self_saved
   self_saved = nil
   if sc and valid(sc.mesh) and sc.resp then step("self", function() sc.mesh:SetCollisionResponseToChannel(5, sc.resp) end) end
+  local gh = M.grabHold
+  M.grabHold = nil
+  if gh and gh.prevMode ~= nil then
+    local gm = valid(mesh) and mesh or (valid(gh.mesh) and gh.mesh or nil)
+    if gm then step("transformMode", function() gm.PhysicsTransformUpdateMode = gh.prevMode end) end
+  end
   local c = collision_saved
   collision_saved = nil
   if c and valid(c.mesh) then

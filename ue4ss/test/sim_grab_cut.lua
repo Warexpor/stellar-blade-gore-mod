@@ -1,5 +1,4 @@
--- a killing blow in a grab: limbs cut at the hit, her head and body wait for her death
--- (a cut opened under the finisher read as reattached once the show moved her on)
+-- a killing blow in a grab: limbs, head and torso cut immediately at the hit; only splits wait for ragdoll
 local print = require("fake").say
 local fails = 0
 local function check(c, what)
@@ -28,9 +27,9 @@ check(type(M.early_waits) == "function", "early wait rule exists")
 -- limbs cut at once, grab or not
 check(M.early_waits("limb", { early = true, grab = true }) == false, "a limb in a grab cuts at the hit")
 check(M.early_waits("limb", { early = true }) == false, "a limb cuts at the hit")
--- her head and body wait in a grab, cut at once otherwise
-check(M.early_waits("head", { early = true, grab = true }) == true, "her head in a grab waits for her death")
-check(M.early_waits("torso", { early = true, grab = true }) == true, "her body in a grab waits for her death")
+-- her head and body cut at once in a grab too (physfix and takeover preserve severed bodies without reattaching)
+check(M.early_waits("head", { early = true, grab = true }) == false, "her head in a grab cuts at the hit")
+check(M.early_waits("torso", { early = true, grab = true }) == false, "her body in a grab cuts at the hit")
 check(M.early_waits("head", { early = true }) == false, "her head cuts at the hit")
 check(M.early_waits("torso", { early = true }) == false, "her body cuts at the hit")
 -- splits always wait, and nothing waits without an early cut

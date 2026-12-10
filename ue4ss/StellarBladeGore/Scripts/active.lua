@@ -1551,8 +1551,9 @@ function M.start(pawn, mesh, kind, dir)
     parts[#parts + 1] = impact(mesh, g, dir)
   end
   -- (not on a quiet one, from an animated fall's end pose: her animation goes on to a standing pose under it, and
-  -- the tone would pull her towards that)
-  if kind ~= "quiet" then parts[#parts + 1] = tone_start(pawn, mesh, g) end
+  -- the tone would pull her towards that; and not on a live knockdown throw, where stillBody freezes her standing
+  -- animation and tone would fight the curled free-fall neutral pose in mid-air)
+  if kind ~= "quiet" and kind ~= "kd" then parts[#parts + 1] = tone_start(pawn, mesh, g) end
   parts[#parts + 1] = neutral_start(mesh, kind)
   if kind == "death" then
     parts[#parts + 1] = grip_start(mesh, g)
@@ -1825,6 +1826,11 @@ local function clamp_flung(comp, s, ci)
     local cap0 = s.launchCap or 1100
     if base > cap0 then base = cap0 end
     local lim = base + 981 * run.t
+    -- Allow Knockdown Ragdoll's configured launch speed without capping it down on the first ticks.
+    local kh = ctx and ctx.kdl and ctx.kdl.hold
+    local kf = ctx and ctx.kdl and ctx.kdl.launchFor
+    local kv = kh and kh.v or (kf and os.clock() < (kf.untilAt or 0) and kf.v) or 0
+    if kv > lim then lim = math.min(kv * 1.2 + 981 * run.t, 12000) end
     for b in pairs(MASS) do
       if ls[b] > lim then
         local was = ls[b]
@@ -2318,6 +2324,8 @@ function M.tick(dt, mark)
   -- settle check (fifteenth playtest's waist cut); only its own bodies are watched and put to sleep (own: her hair
   -- and jiggle simulate too)
   mark("ragdoll")
+  -- While the player is mouse-dragging her ragdoll, let drag own her body velocities.
+  if ctx and ctx.kdl and ctx.kdl.drag then return end
   neutral_tick()
   mark("ragdoll: neutral pose")
   settle(dt)

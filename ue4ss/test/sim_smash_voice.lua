@@ -76,16 +76,21 @@ for _, c in ipairs(cases) do
   check((soft == nil) == c[4], c[1] .. ": soft voice blocked only after head loss or upper-body smash")
   G.cleanup(pawn, E.mesh)
 end
--- Only smashes get the guard when they happen before the death voice starts.
+-- If her head is already cut/smashed or her upper body is already smashed before the death voice starts,
+-- skip spawning the cry completely (no scream from a missing head). Other cuts still play her cry.
 for _, c in ipairs(cases) do
   E.s.sim = true
   if c[3] then G.smash_once = true end
   original(pawn, E.mesh, c[2], nil, "test")
   G.smash_once = nil
   run(1)
+  local before = #audio
   G.voice_death(pawn, E.mesh)
-  local cry = audio[#audio]
-  check(#cry.fades == (c[3] and c[4] and 1 or 0), c[1] .. " before cry: smash-only late-start guard")
+  if c[4] then
+    check(#audio == before, c[1] .. " before cry: voice skipped completely")
+  else
+    check(#audio == before + 1 and #audio[#audio].fades == 0, c[1] .. " before cry: intact head still plays voice")
+  end
   G.cleanup(pawn, E.mesh)
 end
 G.voice_death(pawn, E.mesh)

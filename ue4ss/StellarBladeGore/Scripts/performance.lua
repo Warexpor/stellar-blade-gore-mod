@@ -108,6 +108,10 @@ function screen.perf_flush()
   local g = screen.gc
   log(string.format("garbage collection: %d runs in the last minute, %d of them in a frame hitch%s", g.runs, g.hit,
     g.off and " (no probe: can't tell)" or ""))
+  local okh, kb = pcall(collectgarbage, "count")
+  if okh and type(kb) == "number" then
+    log(string.format("lua heap: %.0f KB%s", kb, get_active() and " (she is a ragdoll)" or ""))
+  end
   g.runs, g.hit = 0, 0
 end
 end

@@ -290,7 +290,8 @@ local function camera_orbit()
         h.d, h.dz, h.wd, h.walled, h.d1 = 0, 0, 0, false, nil
         log(string.format("camera: flying free %.1f s into the death (it lets go of her body and turns where it stands)", now - h.t0))
       end
-      local to = camera_short(h, h.pivot, dir, step)
+      local to = (tune.cameraWalls == true) and camera_short(h, h.pivot, dir, step)
+        or { X = h.pivot.X + dir.X * step, Y = h.pivot.Y + dir.Y * step, Z = h.pivot.Z + dir.Z * step }
       local range = tune.cameraRange or 1500
       local o = { X = to.X - h.home.X, Y = to.Y - h.home.Y, Z = to.Z - h.home.Z }
       local r = math.sqrt(o.X * o.X + o.Y * o.Y + o.Z * o.Z)
@@ -341,7 +342,7 @@ local function camera_orbit()
   -- a wall between: in at once, 10 cm short of it, so it never shows through; out again eased (tune.cameraWallEase
   -- a second) once the way clears, not snapped back (Customized Ragdoll's camera jumps both ways)
   local b = { X = -f.X, Y = -f.Y, Z = -f.Z }
-  local hit = not h.free and h.d > 0
+  local hit = (tune.cameraWalls == true) and not h.free and h.d > 0
     and camera_trace(h, h.pivot, { X = h.pivot.X + b.X * h.d, Y = h.pivot.Y + b.Y * h.d, Z = h.pivot.Z + b.Z * h.d })
     or nil
   local want = hit and math.max(dist(h.pivot, hit.loc) - 10, 0) or h.d

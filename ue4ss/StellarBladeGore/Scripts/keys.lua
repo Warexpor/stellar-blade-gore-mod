@@ -38,6 +38,8 @@ M.ACTIONS = {
   { id = "photo", label = "Photo Mode in a Death", def = "P", help = "In a death: opens the game's photo mode on her body. The death waits while it is open." },
   { id = "slowmo", label = "Slow Motion On/Off (Experimental)", def = "Y", help = "Slows the game to Slow Motion Speed (Manual Slow Motion on), or back to full speed. Stays till the key again; a death's own slow motion runs first while it lasts." },
   { id = "cameraBone", label = "Follow Camera: Upper/Pelvis", def = "C", help = "Switches the death camera's follow point between her upper body and her pelvis, mid-death too. Needs Follow-Point Hotkey on (F3 → Camera)." },
+  { id = "kdQuick", label = "Quick Ragdoll", def = "Ctrl+F6", help = "Drops Eve into a living ragdoll (preserving her current velocity), or gets her back up on a second press." },
+  { id = "kdGetup", label = "Knockdown Getup", def = "Ctrl+F7", help = "Gets Eve up from a knockdown or quick ragdoll (requires Getup Key on under F3 → Knockdown)." },
   { id = "slice", label = "Test: Cut", def = "F9", uv = true, dev = true, help = "Developer Keys: cuts a limb, the head or the torso off her where she stands." },
   { id = "split", label = "Test: Split", def = "F11", uv = true, dev = true, help = "Developer Keys: ragdolls her and splits her in half along the camera's view." },
   { id = "smash", label = "Test: Blunt Smash", def = "F10", dev = true, help = "Developer Keys: ragdolls her and smashes a random remaining part, using the limb/head/torso death odds. Test: Get Up restores her. Does not require Blunt Smash or Smash Every Death on." },

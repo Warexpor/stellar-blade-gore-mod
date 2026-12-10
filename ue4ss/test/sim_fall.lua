@@ -17,10 +17,14 @@ s.gore.smash.enabled = false -- the landing-hit control asserts a cut, not the s
 return s]])
 f:close()
 F.sbslice.c = "ok verts=62882 mode=0 limb=7912 seam=138 vanished=0 unsunk=0 reweighted=3786 stuck=0 watched=114 far=23.5 sinks=100,85 new=2 sinkmoved=2 held=2 active=928/0 cyc=192/85/0 pieces=5"
-local original_dofile, G = dofile, nil
+local original_dofile, G, goreCtx = dofile, nil, nil
 dofile = function(path)
   local result = original_dofile(path)
-  if path == "ue4ss/Mods/StellarBladeGore/Scripts/gore.lua" then G = result end
+  if path == "ue4ss/Mods/StellarBladeGore/Scripts/gore.lua" then
+    G = result
+    local oi = G.init
+    G.init = function(c) goreCtx = c; return oi(c) end
+  end
   return result
 end
 local ok, err = pcall(dofile, "ue4ss/Mods/StellarBladeGore/Scripts/main.lua")
@@ -104,14 +108,25 @@ check(not E.s.sim, "she isn't ragdolled")
 E.s.hp = 0.5
 F.run(1, pawn)
 
--- 4: a death while swimming, no ragdoll from its show
+-- 4: a death while swimming, no ragdoll from its show (skipped by default; taken over when kd.waterDeath is on)
 at = mark()
 E.s.mode, E.s.hp = 4, 0
 F.run(0.2, pawn)
 E.die(false)
 F.run(1, pawn)
-check(not F.find("taken over", at), "a swimming death: not taken over")
+check(not F.find("taken over", at), "a swimming death with kd.waterDeath off: not taken over")
 check(F.find("death NOT seen.*swimming", at) ~= nil, "named in the log (death NOT seen ..., swimming)")
+next_life()
+
+at = mark()
+local prevWaterDeath = goreCtx.tune.kd.waterDeath
+goreCtx.tune.kd.waterDeath = true
+E.s.mode, E.s.hp = 4, 0
+F.run(0.2, pawn)
+E.die(false)
+F.run(1, pawn)
+check(F.find("taken over", at) ~= nil and E.s.sim, "a swimming death with kd.waterDeath on: taken over")
+goreCtx.tune.kd.waterDeath = prevWaterDeath
 next_life()
 
 -- 6: the 16 m drop leaving her at 1 HP (the bar reads 0) with the death screen's widget made with the level and reading
@@ -225,6 +240,26 @@ E.die(false, 1000123)
 F.run(1, pawn)
 check(not E.s.sim and F.find("scripted death: falling, a kill volume",at),
   "unexplained airborne death remains with the game's kill-volume behavior")
+next_life()
+
+-- First grab death after a level reload: idle pre-created WB_MainHUD_Dead_C reads visible while Eve's movement is
+-- locked (MOVE_None) during the grab. Must NOT prematurely take over before YouDied plays, and once taken over must
+-- not let a stale ImpulseLimitVelocity=701 marker flip physics back off into an animated fall.
+at = mark()
+E.dead_widget()
+local prevRagInfo = rawget(pawn, "RagdollInfo")
+rawset(pawn, "RagdollInfo", { ImpulseLimitVelocity = 701 })
+E.s.mode, E.s.hp = 0, 0
+F.run(0.6, pawn)
+check(not F.find("death: taken over", at) and not E.s.sim,
+  "MOVE_None with idle visible death widget does not prematurely take over mid-grab")
+E.die(false, 1000123)
+F.run(0.6, pawn)
+check(F.find("death: taken over", at) ~= nil and E.s.sim,
+  "once YouDied plays at grab end, takeover starts ragdoll")
+check(not F.find("animated death: fall own", at),
+  "taken-over death ignores stale 701 animated-death marker and stays a full ragdoll")
+rawset(pawn, "RagdollInfo", prevRagInfo)
 next_life()
 
 for _, e in ipairs(F.errors) do print("hook error: " .. e) end

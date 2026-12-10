@@ -1274,14 +1274,18 @@ function M.force_plain_grab(nm)
   for _, w in ipairs(FORCE_NON_GRAB) do if l:find(w, 1, true) then return false end end
   return true
 end
--- the tree's grab to play: its plainest grab (the first), else any grab, else none
+-- the tree's grab to play: its plainest grab (deterministic order), else any grab, else none
 function M.force_pick(set)
-  local any = nil
+  local list = {}
   for nm in pairs(set) do
-    if M.force_plain_grab(nm) then return nm end
-    if not any and M.force_is_grab(nm) then any = nm end
+    if M.force_is_grab(nm) then list[#list + 1] = nm end
   end
-  return any
+  if #list == 0 then return nil end
+  table.sort(list)
+  for _, nm in ipairs(list) do
+    if M.force_plain_grab(nm) then return nm end
+  end
+  return list[1]
 end
 -- a branch worth renaming: a close attack or a lunging one, none of its skills a grab already. Leaps,
 -- dashes, charges, spins and ground slams close in on their own or are thrown point blank, so they come out
@@ -1341,44 +1345,69 @@ local function force_write(t, list)
   end
   return ok or false
 end
--- a UseSkill node's tree, from its full name ("...M_Raven_AI.M_Raven_AI:SBBTTask_SbUseSkill_3"). A node
--- the game made up on the fly has no tree in its name (its outer is the pawn): those group by that outer, so
--- their pick still comes from their own enemy's skills
-local function force_tree(t)
+-- a UseSkill node's tree, from its full name ("...M_Raven_AI.M_Raven_AI:SBBTTask_SbUseSkill_3"),
+-- its TreeAsset, or the enemy prefix of its own skill name ("M_Sawshark_S01_RightSwing" -> "M_Sawshark").
+-- Runtime-instanced BT nodes live under BehaviorTreeManager (".BehaviorTreeManager_xxx.SBBTTask_..."),
+-- which has no ":SBBTTask" in its full name; bucketing them into "?" mixed every enemy in the level and
+-- overwrote unrelated monsters with another monster's grab skill. Never share an unknown "?" bucket.
+local function force_tree(t, skills)
   local full = try(function() return t:GetFullName() end) or ""
   local tree = full:match("([%w_]+%.[%w_]+):SBBTTask") or full:match("([%w_]+):SBBTTask")
+  if tree and (tree:find("BehaviorTreeManager", 1, true) or tree:find("AISystem", 1, true)) then
+    tree = nil
+  end
   if not tree then
-    tree = "?"
+    local ta = try(function()
+      local a = t.TreeAsset
+      return valid(a) and a:GetFName():ToString() or nil
+    end)
+    if ta and ta ~= "" and ta ~= "None" then tree = ta .. "." .. ta end
+  end
+  if not tree and skills and skills[1] then
+    local pfx = skills[1]:match("^([A-Za-z]+_[%w]+)_")
+    if pfx and pfx ~= "" then tree = pfx end
+  end
+  if not tree then
     if not force.unknownLogged then
       force.unknownLogged = true
-      log(string.format("forcegrabs: a skill node with no tree in its name: %s", full ~= "" and full or "no full name"))
+      log(string.format("forcegrabs: skipping skill node with no tree or enemy prefix: %s",
+        full ~= "" and full or "no full name"))
     end
+    return nil
   end
   return tree
 end
 -- note a UseSkill node, swapping it when its tree's grab is known
 local function force_note(a, k, t)
-  local skills = force_read(t)
+  local f = force.nodes[a]
+  local skills = f and f.orig or force_read(t)
   if not skills then return end
-  local tree = force_tree(t)
+  local tree = f and f.tree or force_tree(t, skills)
+  if not tree then return end
   local bt = force.by_tree[tree]
   if not bt then bt = { skills = {}, pick = nil, nodes = {}, logged = false }; force.by_tree[tree] = bt end
   for _, nm in ipairs(skills) do bt.skills[nm] = true end
-  if not bt.pick then
-    bt.pick = M.force_pick(bt.skills)
-    -- the tree's grab only just found: its earlier attack nodes queued again
-    if bt.pick then for addr in pairs(bt.nodes) do
-      if force.nodes[addr] and not force.nodes[addr].swapped then force.pending[#force.pending + 1] = { a = addr, t = os.clock() } end
-    end end
+  local newPick = M.force_pick(bt.skills)
+  if newPick and newPick ~= bt.pick then
+    bt.pick = newPick
+    bt.logged = false
+    -- the tree's grab only just found (or upgraded from a non-plain grab to a plain one):
+    -- queue its attack nodes again so every branch plays the chosen grab
+    for addr in pairs(bt.nodes) do
+      local nf = force.nodes[addr]
+      if nf and not nf.failed and nf.swappedPick ~= bt.pick then
+        force.pending[#force.pending + 1] = { a = addr, t = os.clock() }
+      end
+    end
   end
-  local f = force.nodes[a]
   if not f then
-    f = { k = k, tree = tree, orig = skills, swapped = false, failed = false }
+    f = { k = k, tree = tree, orig = skills, swapped = false, swappedPick = nil, failed = false }
     force.nodes[a], bt.nodes[a] = f, true
   end
-  if bt.pick and not f.swapped and not f.failed and M.force_attack_node(f.orig) then
+  if bt.pick and f.swappedPick ~= bt.pick and not f.failed and M.force_attack_node(f.orig) then
     if force_write(t, { bt.pick }) then
       f.swapped = true
+      f.swappedPick = bt.pick
       if not bt.logged then
         bt.logged = true
         log(string.format("forcegrabs: %s: its attacks play %s now", tree, bt.pick))
@@ -1432,7 +1461,7 @@ function M.force_tick()
     n = n + 1
     if x.a then
       local f = force.nodes[x.a]
-      if f and ctx.held(f.k) and not f.swapped and not f.failed then force_note(x.a, f.k, f.k.obj) end
+      if f and ctx.held(f.k) and not f.failed then force_note(x.a, f.k, f.k.obj) end
     elseif x.k and x.t and x.t <= os.clock() then
       if ctx.alive_ask({ x.k }) and x.k.alive and valid(x.k.obj) then
         local a = addr(x.k.obj)
@@ -2234,10 +2263,14 @@ end
 -- grab never seen and her body taken out of the grip at once), so a montage isn't needed: with one, the grab lasts
 -- while it plays (its hand off her between two hits); without, while its hand stays on her (M.grab_holds). main.lua's
 -- death waits for that, so the grab runs out on her and the death comes at its end
-local GRAB_EVERY, GRAB_NEAR = 0.1, 400
-local GRAB_HANDS = { "Bip001-R-Hand", "Bip001-L-Hand" }
+local GRAB_EVERY, GRAB_NEAR = 0.1, 550
+local GRAB_HANDS = { "Bip001-R-Hand", "Bip001-L-Hand", "Xtra-Hand" }
 local GRAB_HER = { "Bip001-Pelvis", "Bip001-Spine1", "Bip001-Spine2", "Bip001-Neck", "Bip001-Head" }
+local GRAB_LOCKED_REACH = 120
 local grab = { next = 0, on = {} }
+local function move_locked(pawn)
+  return try(function() return pawn.CharacterMovement.MovementMode end) == 0
+end
 local function montage_of(o)
   local ai = try(function() return o.Mesh:GetAnimInstance() end)
   local m = valid(ai) and try(function() return ai:GetCurrentActiveMontage() end)
@@ -2296,6 +2329,7 @@ function M.grab_tick(pawn, mesh)
         local touch, bone, d = parent and parent == ch.addr and "attached", nil, nil
         if not touch then
           local reach = c.reach or 40
+          if move_locked(pawn) then reach = math.max(reach, GRAB_LOCKED_REACH) end
           -- (her bones read for the first enemy with a hand near her, kept for the rest)
           touch, bone, d, her = hand_on(o, mesh, reach, at0, her)
         end
@@ -2350,6 +2384,41 @@ function M.grab_attached(pawn)
   return { obj = ch.obj, addr = ad, k = ch.k, cls = ch.cls, mont = addr(mont),
     mn = mn or "no montage", how = "attached", last = now, since = now }
 end
+-- Immediate grab probe at a lethal hit when Eve's movement is locked (MOVE_None): catches large monsters whose
+-- wrist bone sits further than the default 40 cm reach (Sawshark 43 cm, Skull Juggernaut 96 cm) or finishers whose
+-- grip uses a non-hand bone (Hedge Boar Brute) before grab_tick has held long enough.
+function M.grab_probe(pawn, mesh, attackerCls)
+  local c = cfg().grab or {}
+  if c.enabled == false or not move_locked(pawn) then return nil end
+  local at0 = bone_loc(mesh, GRAB_HER[1])
+  if not at0 then return nil end
+  local me, now, reach = addr(pawn), os.clock(), math.max(c.reach or 40, GRAB_LOCKED_REACH)
+  local bestHand, bestDist, bestAttacker, bestAttackerDist, her = nil, nil, nil, nil, nil
+  for _, ch in ipairs(ctx.live_chars()) do
+    if ch.addr ~= me and not (ctx.ignored and ctx.ignored(ch.cls)) and not (ctx.bosses and ctx.bosses.is_passive(ch.addr)) then
+      local o = ch.obj
+      local at = ctx.char_at and ctx.char_at(ch) or (ctx.char_at == nil and try(function() return vof(o:K2_GetActorLocation()) end) or nil)
+      local adist = at and len(sub(at, at0))
+      if adist and adist < GRAB_NEAR then
+        local touch, bone, d
+        touch, bone, d, her = hand_on(o, mesh, reach, at0, her)
+        if touch and (not bestDist or d < bestDist) then
+          local m, _, mn = montage_of(o)
+          bestDist = d
+          bestHand = { obj = o, addr = ch.addr, k = ch.k, cls = ch.cls, mont = addr(m),
+            mn = mn or "no montage", how = string.format("%s on her %s (%.0f cm)", touch, bone, d),
+            last = now, since = now }
+        elseif (not attackerCls or ch.cls == attackerCls) and (not bestAttackerDist or adist < bestAttackerDist) then
+          local m, _, mn = montage_of(o)
+          bestAttackerDist = adist
+          bestAttacker = { obj = o, addr = ch.addr, k = ch.k, cls = ch.cls, mont = addr(m),
+            mn = mn or "no montage", how = "movement locked", locked = true, last = now, since = now }
+        end
+      end
+    end
+  end
+  return bestHand or bestAttacker
+end
 -- the grab still on: its montage still playing on it; without one, her still attached to it or its hand on her
 -- (a little further than it took: her body sways in its grip)
 function M.grab_holds(g, pawn, mesh)
@@ -2361,7 +2430,10 @@ function M.grab_holds(g, pawn, mesh)
     if not m or addr(m) ~= g.mont then return false end
     return try(function() return ai:Montage_IsPlaying(m) end) ~= false
   end
-  return hand_on(g.obj, mesh, ((cfg().grab or {}).reach or 40) * 1.5) ~= nil
+  if g.locked then return move_locked(pawn) end
+  local reach = (cfg().grab or {}).reach or 40
+  if move_locked(pawn) then reach = math.max(reach, GRAB_LOCKED_REACH) end
+  return hand_on(g.obj, mesh, reach * 1.5) ~= nil
 end
 -- the montages the enemies near her play, for the log (what a grab's is called)
 function M.near_montages(pawn)

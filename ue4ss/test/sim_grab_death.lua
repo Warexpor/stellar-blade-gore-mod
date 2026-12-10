@@ -113,5 +113,120 @@ holding = false
 F.run(0.3, T.pawn)
 check(F.find("ragdoll state at start", start) and T.ctx.grabDeath(), "release starts the death with grab-specific ragdoll rules")
 check(T.E.deadScreen.__w.vis == 1, "the defeat widget stays hidden across grab release and death setup")
+-- A long (>5 s) finisher whose killing cut already fired at HP=0 must neither expire hm.lethal into a fresh
+-- random torso cut nor fire stale deferred follow-ups on her motionless body at the end of the animation.
+do
+  local sliced, released = 0, 0
+  local oldSlice2, oldRelease = G.slice, G.release_held
+  G.slice = function() sliced = sliced + 1; return true end
+  G.release_held = function() released = released + 1; return 1 end
+  G.held = { function() end }
+  local oldT = os.clock() - 5.65
+  hm.lethal = { t = oldT, hitT = oldT, cut = true }
+  check(T.ctx.grabDeath() == true, "long finisher (>1.5 s since HP=0): counts as grab/finisher death")
+  T.state.gore_cut(T.pawn, T.E.mesh, nil, nil)
+  check(sliced == 0, "long finisher (>5 s): does not expire hm.lethal or roll a phantom cut at the end")
+  check(released == 0 and #G.held == 0, "long finisher: drops stale deferred follow-up instead of firing it on the floor")
+  local lateT = os.clock() - 2.17
+  hm.lethal = { t = lateT, hitT = lateT }
+  T.state.gore_cut(T.pawn, T.E.mesh, { made = true, loc = { X = 1, Y = 2, Z = 3 } }, nil)
+  check(sliced == 0, "late finisher (2.17 s, no cut at hit, made-up blow): skips phantom end-of-finisher cut")
+  G.held = { function() end }
+  local freshT = os.clock() - 0.2
+  hm.lethal = { t = freshT, hitT = freshT, cut = true }
+  T.state.gore_cut(T.pawn, T.E.mesh, nil, nil)
+  check(released == 1, "normal death (<1.5 s): still releases deferred follow-ups")
+  hm.lethal = nil
+  G.held = {}
+  G.slice, G.release_held = oldSlice2, oldRelease
+end
+-- Follow-up slashes and blunt blows inside a post-lethal finisher (MOVE_None, HP=0 before ragdoll)
+-- dispatch through hits_after in limb-safe mode and mark hm.lethal.cut; walking at 1 HP does not.
+do
+  local blowSeen, smashSeen = nil, nil
+  local oldBlow2, oldSmash2, oldOnHit, oldBusy = G.blow, G.smash, G.on_hit, G.busy
+  local oldBluntOf, oldAfterGeo, oldAfterSegs = sw.blunt_of, sw.after_geometry, sw.after_segments
+  local oldList, oldEn = sw.list, T.ctx.enemies
+  local oldMove = T.pawn.CharacterMovement
+  T.E.respawn()
+  F.run(0.2, T.pawn)
+  G.on_hit = function() end
+  G.busy = function() return false end
+  G.blow = function(_, _, h, why)
+    blowSeen = { early = h.early, grab = h.grab, why = why }
+    G.held = { function() end }
+    return true
+  end
+  G.smash = function(_, _, h, why)
+    smashSeen = { grabPound = h.grabPound, why = why }
+    return true
+  end
+  sw.after_segments = function() return {} end
+  sw.after_geometry = function() return { X = 0, Y = 0, Z = 100 }, 5, "Bip001-R-Forearm", 25, false end
+  T.ctx.enemies = { attacking = function() return nil end, montage_of = function() return nil, nil, nil end }
+  local now = os.clock()
+  sw.list = { {
+    who = "CH_M_NA_901_Blueprint_C_1", cls = "CH_M_NA_901_Blueprint_C", addr = 901, k = nil,
+    weapons = { { name = "CH_NPC_Mann_Sword" } },
+    hist = {
+      { t = now - 0.05, origin = { X = 0, Y = 0, Z = 0 }, w = { { a = { X = 0, Y = -60, Z = 100 }, b = { X = 0, Y = -60, Z = 220 } } } },
+      { t = now,        origin = { X = 0, Y = 0, Z = 0 }, w = { { a = { X = 0, Y = 0, Z = 100 },   b = { X = 0, Y = 0, Z = 220 } } } },
+    },
+  } }
+  sw.blunt_of = function() return false end
+  local hitT = now - 1.0
+  hm.lethal = { t = hitT, hitT = hitT }
+  T.pawn.CharacterMovement = { MovementMode = 1 }
+  hm.finisher_followups(T.pawn, T.E.mesh)
+  check(blowSeen == nil, "finisher follow-ups stay off while Eve is walking (1 HP safety)")
+  T.pawn.CharacterMovement = { MovementMode = 0 }
+  hm.finisher_followups(T.pawn, T.E.mesh)
+  check(blowSeen ~= nil and blowSeen.early == true and blowSeen.grab == true and blowSeen.why == "after",
+    "finisher follow-up slash dispatches in limb-safe mode without a montage")
+  check(hm.lethal.cut == true and #G.held == 0, "finisher follow-up marks lethal cut and clears gore.held")
+  -- A mid-finisher follow-up must NOT clobber a deferred head/waist cut stored in hm.lethal.held.
+  blowSeen = nil
+  local deferredCut = { t = hitT, loc = { X = 0, Y = 0, Z = 150 }, dir = { X = 0, Y = 1, Z = 0 }, n = { X = 0, Y = 0, Z = 1 } }
+  hm.lethal = { t = hitT, hitT = hitT, held = deferredCut }
+  hm.finisher_followups(T.pawn, T.E.mesh)
+  check(blowSeen ~= nil and hm.lethal.held == deferredCut and not hm.lethal.cut,
+    "finisher follow-up keeps deferred head/waist cut in hm.lethal.held intact")
+  -- A grabbing enemy's bare holding hand does not trigger a fake finisher follow-up slash.
+  blowSeen = nil
+  sw.list = { {
+    who = "CH_M_NA_13_Blueprint_C_1", cls = "CH_M_NA_13_Blueprint_C", addr = 13, k = nil,
+    bones = { "Bip001-R-Hand" },
+    hist = {
+      { t = now - 0.05, origin = { X = 0, Y = 0, Z = 0 }, p = { { X = 0, Y = -60, Z = 100 } } },
+      { t = now,        origin = { X = 0, Y = 0, Z = 0 }, p = { { X = 0, Y = 0, Z = 100 } } },
+    },
+  } }
+  hm.lethal = { t = hitT, hitT = hitT, grab = { addr = 13, bone = "Bip001-R-Hand" } }
+  hm.finisher_followups(T.pawn, T.E.mesh)
+  check(blowSeen == nil, "grabbing enemy's bare holding hand is skipped by finisher follow-ups")
+  sw.list = { {
+    who = "CH_M_NA_901_Blueprint_C_1", cls = "CH_M_NA_901_Blueprint_C", addr = 901, k = nil,
+    weapons = { { name = "CH_NPC_Mann_Sword" } },
+    hist = {
+      { t = now - 0.05, origin = { X = 0, Y = 0, Z = 0 }, w = { { a = { X = 0, Y = -60, Z = 100 }, b = { X = 0, Y = -60, Z = 220 } } } },
+      { t = now,        origin = { X = 0, Y = 0, Z = 0 }, w = { { a = { X = 0, Y = 0, Z = 100 },   b = { X = 0, Y = 0, Z = 220 } } } },
+    },
+  } }
+  -- Blunt follow-up inside a post-lethal finisher smashes via after-death mode (head/upper-body eligible).
+  T.ctx.tune.gore.smash = T.ctx.tune.gore.smash or {}
+  local oldSmashEn = T.ctx.tune.gore.smash.enabled
+  T.ctx.tune.gore.smash.enabled = true
+  sw.blunt_of = function() return true end
+  hm.lethal = { t = hitT, hitT = hitT }
+  hm.finisher_followups(T.pawn, T.E.mesh)
+  check(smashSeen ~= nil and smashSeen.grabPound == nil and smashSeen.why == "after" and hm.lethal.cut == true,
+    "finisher follow-up blunt blow smashes via after-death mode")
+  T.ctx.tune.gore.smash.enabled = oldSmashEn
+  hm.lethal = nil
+  T.pawn.CharacterMovement = oldMove
+  sw.list, T.ctx.enemies = oldList, oldEn
+  sw.blunt_of, sw.after_geometry, sw.after_segments = oldBluntOf, oldAfterGeo, oldAfterSegs
+  G.blow, G.smash, G.on_hit, G.busy = oldBlow2, oldSmash2, oldOnHit, oldBusy
+end
 check(#F.errors == 0, "no errors (" .. table.concat(F.errors, "; ") .. ")")
 print(fails == 0 and "PASS" or "FAIL")

@@ -201,27 +201,55 @@ return function(swing, mesh, scarReach)
     end
     return contact
   end
-  local best
+  local best, bfast, bclosest, bsteps = nil, nil, nil, 0
+  local boneMiss = math.max(g.swingMiss or 45, ((g.smash or {}).handReach or 40) + 25)
   for i = 2, #h do
     local dt = (h[i].t - h[i - 1].t) * gts
     if dt > 1e-3 then
+      local targets = mesh and parts_by_step[i]
+      if mesh and not targets then targets = parts(h[i]); parts_by_step[i] = targets end
+      local hasTargets = targets and #targets > 0
       for b = 1, #swing.bones do
         local p, q = rel(i - 1, b), rel(i, b)
         if p and q then
           local v = dist(p, q) / dt
-          if not best or v > best.speed then best = { speed = v, i = i, b = b } end
+          if not bfast or v > bfast.speed then bfast = { speed = v, i = i, b = b } end
+          if v >= minv and hasTargets and h[i - 1].p[b] and h[i].p[b] then
+            bsteps = bsteps + 1
+            local wa, wb = h[i - 1].p[b], h[i].p[b]
+            local near, nd, np, part
+            for _, pt in ipairs(targets) do
+              local x, d = seg_near(pt[1], wa, wb)
+              if not nd or d < nd then near, nd, np, part = x, d, pt[1], pt[2] end
+            end
+            if nd then
+              local away = dot(sub(wb, wa), sub(np, wa)) < 0
+              local sc = nd - pull * math.min(1, v / full) + (away and (g.swingAwayCost or 60) or 0)
+                + (g.swingAgeCost or 60) * (now - h[i].t) * gts
+              if not bclosest or nd < bclosest then bclosest = nd end
+              if not best or sc < best.sc then
+                best = { speed = v, i = i, b = b, sc = sc, d = nd, at = near, part = part, away = away }
+              end
+            end
+          end
         end
       end
     end
   end
-  if not best or best.speed < (g.swingMinSpeed or 300) then
+  if not best then best = bfast end
+  if not best or best.speed < minv then
     if best then log(string.format("swing: %s's fastest bone %s only %.0f cm/s", tostring(swing.who), swing.bones[best.b], best.speed)) end
+    return nil
+  end
+  if bclosest and bclosest > boneMiss then
+    log(string.format("swing: %d fast bone steps of %s, the nearest %.0f cm from her: it missed her, not its plane",
+      bsteps, tostring(swing.who), bclosest))
     return nil
   end
   local b, i = best.b, best.i
   local p0, p1 = rel(i - 1, b), rel(i, b)
   local dir = unit(sub(p1, p0))
-  -- the arc: the samples either side of the fastest step, when the weapon turned enough between them
+  -- the arc: the samples either side of the chosen step, when the weapon turned enough between them
   local n, how
   local pa = h[i - 2] and rel(i - 2, b)
   local pc = h[i + 1] and rel(i + 1, b)
@@ -237,8 +265,8 @@ return function(swing, mesh, scarReach)
     if len(c) > 0.3 then n, how = unit(c), "weapon swing x forward" end
   end
   if not (n and dir) then return nil end
-  return { dir = dir, n = n, how = how, at = h[i].p[b], speed = best.speed, bone = swing.bones[b], fwd = fwd,
-    ago = os.clock() - h[i].t, pose = h[i].pose }
+  return { dir = dir, n = n, how = how, at = best.at or h[i].p[b], speed = best.speed, bone = swing.bones[b], fwd = fwd,
+    ago = os.clock() - h[i].t, pose = h[i].pose, part = best.part, part_d = best.d }
 end
 
 end
