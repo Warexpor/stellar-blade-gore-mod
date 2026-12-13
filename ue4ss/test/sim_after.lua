@@ -110,6 +110,12 @@ F.classes.SBBTDecorator_SbIsAlive = alive
 F.classes.SBBTTask_SbUseSkill = skills
 
 local original_dofile, G = dofile, nil
+local afterLoadCalls = 0
+local origLoadAsset = _G.LoadAsset
+_G.LoadAsset = function(p)
+  if type(p) == "string" and p:find("CH_M_NA_14/Animation/", 1, true) then afterLoadCalls = afterLoadCalls + 1 end
+  return origLoadAsset and origLoadAsset(p) or nil
+end
 dofile = function(path)
   local result = original_dofile(path)
   if path == DIR .. "gore.lua" then G = result end
@@ -137,6 +143,7 @@ end
 
 if not rawget(_G, "NO_MONTAGE") then
   check(F.find("after death: trees looked up %(new enemies around%)") ~= nil, "the trees looked up ahead, while she lives")
+  check(afterLoadCalls == 0, "after death never calls synchronous LoadAsset on unloaded skill guesses while alive")
 end
 near.at, far.at = vec(1300, 2000, 90), vec(1000, 2420, 90)
 F.run(1, pawn)

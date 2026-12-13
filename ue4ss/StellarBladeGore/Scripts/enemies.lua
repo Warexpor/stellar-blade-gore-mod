@@ -1617,7 +1617,7 @@ function aft.scan_anims()
     local p = path_of(an)
     local folder, rest = p:match("^(/Game/Art/Character/Monster/[^/]+/)(.+)$")
     local nm = rest and rest:find("Anim", 1, true) and rest:match("([^/%.]+)%.[^/]*$")
-    if folder and nm and attacky(nm) then
+    if folder and nm and (attacky(nm) or (aft.skills and aft.skills[nm] and not skipped(nm))) then
       aft.loaded[folder] = aft.loaded[folder] or {}
       table.insert(aft.loaded[folder], { name = nm, hold = ctx.keep and ctx.keep(an) or nil, obj = an })
       nl = nl + 1
@@ -1625,10 +1625,7 @@ function aft.scan_anims()
   end
   return nl
 end
-local ANIM_CLS
--- its attacks, found a few at a time: the skill names are every loaded tree's, and a load of each in one go (most
--- aren't its own: the load fails) would stall the game; the loaded ones (after_scan) are only looked up.
--- Budgets per call (quests of ~10 ms each, playtest): the death path never drains (kept objects only).
+-- its attacks, already loaded in memory (after_scan): no synchronous LoadAsset guessing while alive.
 local function attack_anims(mesh, sfBudget, loadBudget)
   local sk = try(function() return mesh.SkeletalMesh end)
   local path = path_of(sk)
@@ -1644,7 +1641,8 @@ local function attack_anims(mesh, sfBudget, loadBudget)
   local f = aft.anims[folder]
   if not f then
     f = { out = {}, todo = {}, seen = {} }
-    -- the scan's own need no lookup: kept already
+    -- Use only the animations already loaded in memory (aft.loaded from after_scan). Guessing unloaded
+    -- skill paths with synchronous LoadAsset every 2 s caused periodic GameThread hitches while alive.
     for _, e in ipairs((aft.loaded or {})[folder] or {}) do
       local a = (e.hold and e.hold.obj) or e.obj
       if valid(a) and not f.seen[e.name] then
@@ -1652,51 +1650,15 @@ local function attack_anims(mesh, sfBudget, loadBudget)
         f.out[#f.out + 1] = { a = a, name = e.name }
       end
     end
-    for nm in pairs(aft.skills or {}) do
-      if not skipped(nm) and not f.seen[nm] then
-        f.todo[#f.todo + 1] = { path = folder .. "Animation/" .. nm .. "." .. nm }
-      end
-    end
     aft.anims[folder] = f
-    if #f.todo == 0 and #f.out == 0 then log(string.format("after death: %s attacks of its own: nothing to look for", folder)) end
+    local names = {}
+    for _, x in ipairs(f.out) do names[#names + 1] = x.name end
+    log(string.format("after death: %s attacks of its own: %s", folder, #names > 0 and table.concat(names, ", ") or "none loaded"))
   else
     -- a kept asset gone: order only what plays
     for i = #f.out, 1, -1 do if not valid(f.out[i].a) then table.remove(f.out, i) end end
   end
-  if #f.todo == 0 then return f.out, true end
-  -- skill guesses resolve only while she lives: in-death each lookup cost ~10 ms (the drain ran 465 ms
-  -- on one death frame, playtest); the scan's own above need none
-  if ctx.dead_since and ctx.dead_since() then
-    if #f.out == 0 and not f.noOutLogged then
-      f.noOutLogged = true
-      log(string.format("after death: %s attacks of its own: none loaded, skill guesses wait for life", folder))
-    end
-    return f.out, false
-  end
-  ANIM_CLS = ANIM_CLS or StaticFindObject("/Script/Engine.AnimSequence")
-  local loads, n, sfMax, loadMax = 0, 0, sfBudget or 40, loadBudget or 2
-  while #f.todo > 0 and loads < loadMax and n < sfMax do
-    n = n + 1
-    local t = table.remove(f.todo, 1)
-    local nm = t.path:match("([^/%.]+)%.[^/]*$") or t.path
-    if not f.seen[nm] then
-      local a = try(function() return StaticFindObject(t.path) end)
-      if not valid(a) and LoadAsset and ctx.may_load and ctx.may_load() then
-        loads = loads + 1
-        a = try(function() return LoadAsset(t.path) end)
-      end
-      if valid(a) and try(function() return a:IsA(ANIM_CLS) end) then
-        f.seen[nm] = true
-        f.out[#f.out + 1] = { a = a, name = nm }
-      end
-    end
-  end
-  if #f.todo == 0 then
-    local n = {}
-    for _, x in ipairs(f.out) do n[#n + 1] = x.name end
-    log(string.format("after death: %s attacks of its own: %s", folder, #n > 0 and table.concat(n, ", ") or "none found"))
-  end
-  return f.out, #f.todo == 0
+  return f.out, true
 end
 local function swing_back(e)
   if valid(e.mesh) then try(function() e.mesh:SetAnimationMode(0) end) end
@@ -1796,7 +1758,10 @@ end
 -- it surely lives
 local function after_scan(why, classes)
   local t0 = os.clock()
-  local s = { det = {}, alive = {}, classes = classes or {} }
+  local seenClasses = {}
+  for cls in pairs((aft.scan and aft.scan.classes) or {}) do seenClasses[cls] = true end
+  for cls in pairs(classes or {}) do seenClasses[cls] = true end
+  local s = { det = {}, alive = {}, classes = seenClasses }
   for _, cls in ipairs({ "SBBTTask_SbDetectTarget", "SBBTTask_SbMoveToHome" }) do
     for _, t in ipairs(try(function() return FindAllOf(cls) end) or {}) do
       if valid(t) and try(function() return t.bEnemy end) == true
@@ -1894,24 +1859,10 @@ function M.after_tick(pawn)
     local tKeys = os.clock()
     if fresh and not close and next(classes) then after_scan("new enemies around", classes) end
     local tScan = os.clock()
-    -- attack animations warmed while she lives: in-death lookups cost ~10 ms each (465 ms draining one
-    -- folder on the death frame, playtest). Only out of combat (enemies near: the tick matters more than
-    -- the warming); one unfinished folder per 2 s look, few lookups and one load, gated as ever.
-    if not close and aft.scan and c.swing ~= false and ctx.may_load and ctx.may_load() then
-      for _, ch in ipairs(ctx.live_chars()) do
-        if ch.addr ~= me and not (ctx.ignored and ctx.ignored(ch.cls)) and (not ctx.alive or ctx.alive(ch.k) ~= false) then
-          local m = try(function() return ch.obj.Mesh end)
-          if valid(m) then
-            local _, done = attack_anims(m, 4, 1)
-            if not done then break end
-          end
-        end
-      end
-    end
     local tEnd = os.clock()
     if (tEnd - tAlive) * 1000 > 50 then log(string.format(
-      "after death: slow alive tick %.0f ms: keys %.0f, scan %.0f, warm %.0f",
-      (tEnd - tAlive) * 1000, (tKeys - tAlive) * 1000, (tScan - tKeys) * 1000, (tEnd - tScan) * 1000)) end
+      "after death: slow alive tick %.0f ms: keys %.0f, scan %.0f",
+      (tEnd - tAlive) * 1000, (tKeys - tAlive) * 1000, (tScan - tKeys) * 1000)) end
     return
   end
   if not aft.tasks then
