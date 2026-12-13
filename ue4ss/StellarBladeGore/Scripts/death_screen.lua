@@ -62,6 +62,9 @@ function screen.hook()
       -- catching instant hazards (dead water, traps) without waiting 3.8 s for FinishYouDieAnimation.
       if what == "state" then
         local w = try(function() return ctx:get() end)
+        if valid(w) and not (dead_hud.w and goreCtx.held(dead_hud.w, true)) then
+          dead_hud.w = goreCtx.keep(w)
+        end
         local st = w and try(function() return w.CurrentState end)
         if type(st) == "number" then
           if st ~= screen.hudState then

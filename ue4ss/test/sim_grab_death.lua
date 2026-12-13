@@ -222,7 +222,45 @@ do
   check(smashSeen ~= nil and smashSeen.grabPound == nil and smashSeen.why == "after" and hm.lethal.cut == true,
     "finisher follow-up blunt blow smashes via after-death mode")
   T.ctx.tune.gore.smash.enabled = oldSmashEn
-  hm.lethal = nil
+  -- Teleport spike during respawn (e.g. 41826 cm/s) must NOT trigger finisher ground slam.
+  smashSeen = nil
+  sw.list = {}
+  T.ctx.tune.gore.smash.enabled = true
+  local oldSock = T.E.mesh.GetSocketLocation
+  local spineZ = 4600
+  rawset(T.E.mesh, "GetSocketLocation", function(self, name)
+    if tostring(name) == "Bip001-Spine2" then return { X = 0, Y = 0, Z = spineZ } end
+    return oldSock(self, name)
+  end)
+  hm.lethal = { t = now - 1.0, hitT = now - 1.0 }
+  hm.finisher_followups(T.pawn, T.E.mesh)
+  F.t = F.t + 0.05
+  spineZ = 860 -- 3740 cm teleport in 0.05 s
+  hm.finisher_followups(T.pawn, T.E.mesh)
+  check(smashSeen == nil, "finisher ground slam ignores respawn teleport spikes (>400 cm / >8000 cm/s)")
+  rawset(T.E.mesh, "GetSocketLocation", oldSock)
+  T.ctx.tune.gore.smash.enabled = oldSmashEn
+  -- Brute boss (M_HedgeBoarBrute) late finisher (>1.5 s, no blade, made-up blow) still smashes Eve.
+  T.ctx.tune.gore.smash.enabled = true
+  local oldBluntFn = sw.blunt_of
+  sw.blunt_of = function(h)
+    return h and h.attacker and tostring(h.attacker):find("CH_M_NA_43", 1, true) ~= nil, "enemy alias M_HedgeBoarBrute: brute"
+  end
+  smashSeen = nil
+  local oldSmashKill = sw.smash_kill
+  sw.smash_kill = function(_, _, h) smashSeen = h; return true end
+  hm.lethal = { t = os.clock() - 2.5, hitT = os.clock() - 2.5 }
+  T.ctx.hm.lethal = hm.lethal
+  T.E.die(true)
+  -- Direct check via death_cut path with made-up Brute blow
+  local bruteHit = { made = true, attacker = "CH_M_NA_43_Blueprint_C_1", loc = { X = 0, Y = 0, Z = 100 }, dir = { X = 0, Y = 0, Z = -1 } }
+  check(sw.blunt_of(bruteHit, true) == true, "Brute boss blow classifies as blunt for late finisher exemption")
+  sw.blunt_of, sw.smash_kill = oldBluntFn, oldSmashKill
+  T.ctx.tune.gore.smash.enabled = oldSmashEn
+  -- on_end_safe clears hm.lethal so a finished death cannot re-trigger finisher_followups on respawn.
+  hm.lethal = { t = os.clock(), hitT = os.clock() }
+  T.ctx.on_end_safe(T.pawn, T.E.mesh)
+  check(hm.lethal == nil, "on_end_safe clears hm.lethal so finisher follow-ups cannot fire on respawn")
   T.pawn.CharacterMovement = oldMove
   sw.list, T.ctx.enemies = oldList, oldEn
   sw.blunt_of, sw.after_geometry, sw.after_segments = oldBluntOf, oldAfterGeo, oldAfterSegs

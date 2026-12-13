@@ -258,8 +258,8 @@ rawset(E.mesh, "CreateDynamicMaterialInstance", function(_, i, m)
   return nil
 end)
 mats[0] = swappedSkin
-run(3.2)
-check(mats[0] == swappedMid and swappedScalars.isPcChar == 1.0, "in-place material swap on same mesh is detected and wrapped")
+run(0.2)
+check(mats[0] == swappedMid and swappedScalars.isPcChar == 1.0, "in-place material swap on same mesh is detected and wrapped on the next tick (no 2-3 s delay)")
 c.enabled = false
 run(0.2)
 check(mats[1] == skinMat and mats[0] == swappedSkin and mats[2] == skinAlreadyGated, "turning Bloodstains off restores wrapped slots and ignores cached non-wrapped slots")

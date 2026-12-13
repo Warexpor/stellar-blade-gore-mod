@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.7
+
+- Fixed grab-attack death crashes (`A FRenderResource was deleted without being released first!`), body flinging out of the skybox, and upper-body snap-back on subsequent deaths (especially in Boss Challenge):
+  - Stopped `main.lua` from overwriting Eve's saved capsule offset (`rel.loc`) while her mesh is detached during a boss grab (which previously captured world coordinates like 70,000+ cm and teleported her mesh off-capsule on recovery), and added a 250 cm sanity guard in `rel.target` and `recover()`.
+  - Prevented post-death `"off the capsule"` recovery from firing mid-grab and undoing fresh grab cuts, and allowed the post-death window (`after`) to close cleanly once Eve is attached to her capsule even when Boss Challenge respawns without firing `NotifyBP_ReInitActor`.
+  - Cleared `hm.lethal` and finisher follow-up state in `on_end`, added a teleport-spike guard (`<= 400 cm` step, `<= 8000 cm/s`) to `hm.finisher_followups` ground-slam detection so respawn teleports can never trigger a mid-respawn smash/cut, and cleared any deferred torso blow (`hm.lethal.held`) once a finisher follow-up has already smashed or cut `Bip001-Spine1`.
+- Fixed Brute (`M_HedgeBoarBrute`) and other giant blunt bosses no longer smashing Eve on their kill moves (`main.lua`): exempted blunt attackers (when `gore.smash.enabled` is on) from the late-finisher phantom-cut skip so kill moves whose hand bones sit outside `swingMiss` still smash Eve at the end of the move.
+- Fixed 2–3 second periodic hitches while **Attacks After Death** (`enemies.afterDeath.enabled`) is turned on (`enemies.lua`): removed the every-2-second synchronous `LoadAsset` guessing loop on unloaded skill paths while alive, resolved skill-named attacks directly from already-loaded `AnimSequence` objects in `after_scan`, and merged seen enemy classes instead of re-scanning on stream-in.
+- Fixed **Bloodstains (Experimental)** (`stains.lua`, `main.lua`) disappearing for ~2 seconds whenever mods like *Immersive Nanosuit Damage (CNS)* swap nanosuit presets/materials on shield damage or break: `skin_sync` now checks cached material slot pointers on every 0.1 s tick and `NotifyBP_SetMesh` / `ApplyMeshInfo` hooks immediately reset the sync timer.
+- Fixed missed death-screen widget detection and stale elapsed-time logging (`death_screen.lua`, `main.lua`): `RefreshState` now caches `WB_MainHUD_Dead_C` immediately when it fires, and `get_elapsed` returns `0` outside an active death.
+
 ## 0.8.6
 
 - Fixed grab-attack death regressions on large monsters (Sawshark, Skull Juggernaut, Hedge Boar Brute) and fresh level loads:

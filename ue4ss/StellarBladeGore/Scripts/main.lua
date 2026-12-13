@@ -35,7 +35,7 @@
 -- Log: ue4ss/Mods/StellarBladeGore/stellarbladegore.log (also mirrored into UE4SS.log).
 
 local MOD = "StellarBladeGore"
-local VERSION = "0.8.6"
+local VERSION = "0.8.7"
 local LOG_PATH = "ue4ss/Mods/StellarBladeGore/stellarbladegore.log"
 local POLL_MS = 33
 local TRACE_EVERY = 3       -- log motion every 3rd poll (~10 Hz)
@@ -673,7 +673,7 @@ goreCtx.time_scale = function() return slowmo.running() and slowmo.speed() or (m
 dofile("ue4ss/Mods/StellarBladeGore/Scripts/death_screen.lua")(screen, goreCtx, dead_hud, death_screen,
   valid, try, log, function() return active end, function() return saved.manual end,
   function() return tune end, function() return cachedPawn end,
-  function() return polls * POLL_MS / 1000 + ahead end)
+  function() return active and (polls * POLL_MS / 1000 + ahead) or 0 end)
 -- HUD state remains on screen so world cleanup can discard stale widget references.
 dofile("ue4ss/Mods/StellarBladeGore/Scripts/death_hud.lua")(screen, goreCtx, dead_hud, valid, try, log,
   function() return active end, function() return saved.manual end, function() return tune end)
@@ -862,8 +862,12 @@ end
 -- where the mesh belongs on the capsule: an offset from it (the gameplay one, rel, by default) in its whole frame.
 -- Turned with its yaw alone, she went upside down on a climbing bar, where the capsule pitches, and walked on her head
 -- after it (Nexus report, 0.4.3): rel.follow put the mesh where the yaw said, every tick, each from the last
+function rel.sane(l)
+  return l and (l.X * l.X + l.Y * l.Y + l.Z * l.Z) < 250 * 250 or false
+end
 function rel.target(cap, loc, rot)
-  loc, rot = loc or rel.loc, rot or rel.rot
+  loc = rel.sane(loc) and loc or (rel.sane(rel.loc) and rel.loc or { X = 0, Y = 0, Z = -97 })
+  rot = rot or rel.rot or { Pitch = 0, Yaw = -90, Roll = 0 }
   local cl = cap:K2_GetComponentLocation()
   local cq = try(function() local q = cap:K2_GetComponentToWorld().Rotation; return { X = q.X, Y = q.Y, Z = q.Z, W = q.W } end)
   if not cq then
@@ -927,8 +931,12 @@ local function recover(pawn, mesh, why)
     step("detach", function() mesh:K2_DetachFromComponent(0, 0, 0, false) end)
     step("attach", function() mesh:K2_AttachToComponent(cap, FName("None"), 0, 0, 0, false) end)
   end
-  if rel.loc and rel.rot then
-    step("rel", function() mesh:K2_SetRelativeLocationAndRotation(rel.loc, rel.rot, false, {}, true) end)
+  local safeLoc = rel.sane(rel.loc) and rel.loc or nil
+  if safeLoc and rel.rot then
+    step("rel", function() mesh:K2_SetRelativeLocationAndRotation(safeLoc, rel.rot, false, {}, true) end)
+  elseif rel.loc and not safeLoc then
+    rel.loc = { X = 0, Y = 0, Z = -97 }
+    step("rel", function() mesh:K2_SetRelativeLocationAndRotation(rel.loc, rel.rot or { Pitch = 0, Yaw = -90, Roll = 0 }, false, {}, true) end)
   end
   steps[#steps + 1] = "unpin(" .. reattach_transform(mesh) .. ")"
   local function gap_now()
@@ -1039,7 +1047,8 @@ local function on_end(pawn, mesh)
     tostring(try(function() return mesh:HasAnyFlags(EObjectFlags.RF_BeginDestroyed) end))))
   active, animDeath = false, nil
   local H = goreCtx.hm
-  if H then H.wetDeath, H.taken = nil, nil end
+  if H then H.wetDeath, H.taken, H.lethal = nil, nil, nil end
+  ah.finisherId, ah.groundSlammed, ah.slamPrev = nil, nil, nil
   -- a real death's respawn loads the level next: nothing from the pak meanwhile (goreCtx.may_load)
   if not saved.manual then goreCtx.quietUntil = os.clock() + 15 end
   after, lastRecover, respawned, screen.stuck.at = 0, -100, false, nil
@@ -2520,9 +2529,10 @@ function hm.finisher_followups(pawn, mesh)
     local dt = now - prev.t
     if dt > 1e-3 and dt < 0.25 then
       local vz = (spAt.Z - prev.at.Z) / dt
+      local stepDist = dist(spAt, prev.at)
       local capZ = try(function() return pawn:K2_GetActorLocation().Z end)
       local slamVz = -((g.smash or {}).finisherSlamVz or 600)
-      if vz <= slamVz and capZ and spAt.Z <= capZ - 25 then
+      if stepDist >= 0 and stepDist <= 400 and math.abs(vz) <= 8000 and vz <= slamVz and capZ and spAt.Z <= capZ - 25 then
         local targetBone = not gore.already_cut(mesh, "Bip001-Spine1") and "Bip001-Spine1"
           or (not gore.already_cut(mesh, "Bip001-Head") and "Bip001-Head") or nil
         local bodyAt = targetBone and try(function() return vof(mesh:GetSocketLocation(FName(targetBone))) end) or spAt
@@ -2535,7 +2545,8 @@ function hm.finisher_followups(pawn, mesh)
           if oks and made then
             ah.groundSlammed = true
             ah.n = (ah.n or 0) + 1
-            if not lt.held then lt.cut = true end
+            if targetBone == "Bip001-Spine1" then lt.held = nil; lt.cut = true
+            elseif not lt.held then lt.cut = true end
             log(string.format("finisher ground slam (%.1f s in): body slammed into ground at %.0f cm/s down, smashed %s",
               now - (ah.t0 or now), -vz, targetBone))
             return
@@ -2550,7 +2561,8 @@ function hm.finisher_followups(pawn, mesh)
   ah.grabBone, ah.grabAddr = nil, nil
   if ah.finisherCut then
     ah.finisherCut = nil
-    if not lt.held then lt.cut = true end
+    if gore.already_cut(mesh, "Bip001-Spine1") then lt.held = nil; lt.cut = true
+    elseif not lt.held then lt.cut = true end
   end
 end
 
@@ -2897,10 +2909,16 @@ local function gore_cut(pawn, mesh, h, hit)
   end
   -- Multi-second grab/finisher ended with no cut at the hit and no real blow landing now: don't roll a phantom cut
   -- on her motionless body seconds after the killing hit (e.g. Mann finisher ending 2+ s after HP hit 0).
+  -- Exempt blunt attackers when smash is enabled so giant blunt bosses (e.g. Brute) whose hand bone sits outside
+  -- swingMiss still smash Eve at the end of their kill move.
   local finDelay = fresh and hm.lethal_delay(now) or 0
+  local bluntFinisher = (g.smash or {}).enabled == true and (
+    (g.smash or {}).always == true or (h and sw.blunt_of(h, true))
+  )
   if fresh and not held and finDelay >= hm.FINISHER_DELAY_S
     and not (h and (h.blast or h.projectile or not h.made))
-    and not (fresh and hm.lethal.laser) then
+    and not (fresh and hm.lethal.laser)
+    and not bluntFinisher then
     gore.held, gore.held_sword = {}, nil
     log(string.format("death: %.1f s after her HP bar hit 0 with no cut at the hit and no blade now: skipping late finisher cut",
       finDelay))
@@ -3206,6 +3224,9 @@ local function hook_once()
       -- broken and with her weapon on the floor for the 1-2 s till the fallback timer (playtest)
       if active and label == "NotifyBP_ReInitActor" then screen.respawn = true end
       if label ~= "NotifyBP_InitActor" then screen.cloth_soon(label) end
+      if (label == "NotifyBP_SetMesh" or label == "ApplyMeshInfo") and goreCtx.stains and goreCtx.stains.on_mesh_change then
+        goreCtx.stains.on_mesh_change()
+      end
     end)
     log(string.format("hook %s: %s", label, ok and "ok" or tostring(err)))
   end
@@ -4056,17 +4077,22 @@ local function tick()
       end
     end
     rel.follow(pawn, mesh)
-    if not attached_to_capsule(pawn, mesh) and after - lastRecover >= 30 then
+    local attached = attached_to_capsule(pawn, mesh)
+    local inFinisher = hm.lethal and hm.lethal_fresh()
+    if not attached and not inFinisher and after - lastRecover >= 30 then
       lastRecover = after
       recover(pawn, mesh, "off the capsule at a" .. after)
     end
     after = after + 1
-    -- the respawn waits on the player's revive input, so only count down once it happened
-    if respawned and after >= math.max(AFTER_POLLS, screen.stuck.WINDOW) then after = -1 end
+    -- the respawn waits on the player's revive input, so only count down once it happened (or once she is
+    -- clearly back on her capsule and out of the post-death window, e.g. Boss Challenge respawns without ReInitActor)
+    if (respawned or attached) and after >= math.max(AFTER_POLLS, screen.stuck.WINDOW) then after = -1 end
   elseif not sim then
-    local l = try(function() return mesh.RelativeLocation end)
-    local r = try(function() return mesh.RelativeRotation end)
-    if l and r then rel.loc, rel.rot = copy3(l, XYZ), copy3(r, PYR) end
+    if attached_to_capsule(pawn, mesh) then
+      local l = try(function() return mesh.RelativeLocation end)
+      local r = try(function() return mesh.RelativeRotation end)
+      if rel.sane(l) and r then rel.loc, rel.rot = copy3(l, XYZ), copy3(r, PYR) end
+    end
   end
 
   if active then slow_tick(pawn) end

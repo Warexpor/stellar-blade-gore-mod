@@ -72,9 +72,20 @@ local function skin_sync(pawn, mesh, now)
   local ma = addr(m)
   if not ma then return end
   local sm = addr(try(function() return m.SkeletalMesh end))
-  if st.skinMesh == ma and st.skinSm == sm and now < (st.skinNext or 0) then return end
+  local sameMesh = st.skinMesh == ma and st.skinSm == sm
+  if sameMesh and now < (st.skinNext or 0) then
+    -- Fast-path check: outfit-swap mods (e.g. Immersive Nanosuit Damage / CNS) can replace materials on the
+    -- same skeletal mesh. Check cached material slot pointers cheaply each 0.1 s tick so bloodstains re-apply
+    -- immediately instead of waiting up to 3 s.
+    local dirty = false
+    for i, rec in pairs(st.skin) do
+      local cur = addr(try(function() return m:GetMaterial(i) end))
+      if cur ~= rec.seenAddr then dirty = true; break end
+    end
+    if not dirty then return end
+  end
   st.skinNext = now + 3.0
-  if st.skinMesh ~= ma or st.skinSm ~= sm then
+  if not sameMesh then
     st.skin, st.skinMesh, st.skinSm, st.texTries, st.texRetry = {}, ma, sm, 0, 0
   end
   local n = try(function() return m:GetNumMaterials() end) or 0
@@ -324,6 +335,10 @@ function M.tick(pawn, mesh, dead)
 end
 function M.test_blood() M.add(0.25, "menu: Add Blood") end
 function M.clean() M.clean_all("menu: Clean Her") end
+function M.on_mesh_change()
+  st.skinNext = 0
+  st.next = 0
+end
 function M.forget()
   -- Called with the other world caches, including when a new pawn reuses the old pawn's address.
   st.pawn, st.blood, st.goalB = 0, 0, 0
