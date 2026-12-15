@@ -1723,6 +1723,39 @@ static int find_sink(const sink_args *a, int s, int sd)
     return best;
 }
 
+// Prefer an unused bone (0 skinned vertices) on the same side of the cut so collapsing its inverse-bind
+// matrix cannot distort any live enemy sharing the same USkeletalMesh asset.
+static int find_zero_sink(const sink_args *a, int s, int sd)
+{
+    const cut_ctx *c = a->c;
+    int nb = c->nb, best = -1;
+    float bd = 1e30f;
+    for (int i = 1; i < nb; i++) {
+        if (a->usage[i] != 0 || a->limb[i] != sd || i == a->b || i == a->parent_b) continue;
+        if (a->nosink && a->nosink[i]) continue;
+        if (is_sink(c, i) || is_proj_sink(c, i)) continue;
+        {
+            int up = 0;
+            for (int x = parent_of(c, a->b), g = 0; x >= 0 && x < nb && g < MAX_BONES && !up; x = parent_of(c, x), g++) up = x == i;
+            if (up) continue;
+        }
+        if (!c->inmap[(u64)s * nb + i] && !bactive[i] && !act_arr) continue;
+        if (a->gov && body_hops(c, a->gov, a->gov[i], a->refbody[sd]) > 0) continue;
+        const float *t = pose_of(c, i);
+        if (!t) continue;
+        float d0 = t[4] - a->joint[0], d1 = t[5] - a->joint[1], d2 = t[6] - a->joint[2], d = d0 * d0 + d1 * d1 + d2 * d2;
+        if (d < 1.0f) d = 1.0f;
+        float score = d * (bactive[i] ? 1.0f : 4.0f) * (a->stable[i] ? 1.0f : 8.0f) * (a->haschild[i] ? 2.0f : 1.0f);
+        {
+            float h = (t[4] - a->pp[0]) * a->n[0] + (t[5] - a->pp[1]) * a->n[1] + (t[6] - a->pp[2]) * a->n[2];
+            int wrong = sd ? h < 0 : h > 0;
+            if (wrong) score *= 16.0f;
+        }
+        if (score < bd) { bd = score; best = i; }
+    }
+    return best;
+}
+
 // the stump seam on sinks[idx] stays at its present point, but in the anchor's frame (the rim's bone). Collapsing the
 // anchor itself would pull every vertex on it into the point: the whole thigh, or the spine
 static void sink_anchor(const cut_ctx *c, int idx, int anchor)
@@ -2454,8 +2487,12 @@ static void skin_cut(u64 comp, int lod, int b, const float *pw, const float *nw,
                     cn++;
                 }
                 for (int k = 0; k < 3; k++) sa.joint[k] = cen[k] / (float)cn;
-                secsink[s * 2 + sd] = find_sink(&sa, s, sd);
-            } else secsink[s * 2 + sd] = find_sink(&sa, s, sd);
+            }
+            if (mode == MODE_CUT) {
+                int z = find_zero_sink(&sa, s, sd);
+                if (z > 0 && (inmap[(u64)s * nb + z] || borrow_bone(secs, s, z, inmap, nb))) secsink[s * 2 + sd] = z;
+            }
+            if (secsink[s * 2 + sd] < 0) secsink[s * 2 + sd] = find_sink(&sa, s, sd);
             {
                 // none of that side in its BoneMap (a waist cut's harness piece knows only Spine, the cut's parent,
                 // on the hips; a skull's body section knows only the head bone past a beheading's plane): the nearest
@@ -2494,7 +2531,7 @@ static void skin_cut(u64 comp, int lod, int b, const float *pw, const float *nw,
                 // while she played and a chest helper took the seam, twenty-seventh playtest). The carrier's candidates
                 // (the parent's own children) come last, the carrier needs one
                 int cur = secsink[s * 2 + sd];
-                if (cur >= 0 && sa.gov && !is_sink(&c, cur) && body_hops(&c, gov, gov[cur], sa.refbody[sd]) > 0) {
+                if (cur >= 0 && sa.gov && usage[cur] > 0 && !is_sink(&c, cur) && body_hops(&c, gov, gov[cur], sa.refbody[sd]) > 0) {
                     // (one body over, still, when the stump's own body has none: CH_P_EVE_09's spine has no helper.
                     // With neither and the one it has two bodies off, a moved one of the next body: it moves the
                     // point a few cm, the chest helper took it the whole thigh's length)
@@ -3537,6 +3574,31 @@ static int skin_restore(u64 mesh)
         }
         nbmfix = 0;
     }
+    return put_back;
+}
+
+// Restore sinks owned by one component (e.g. a dissolved enemy corpse) without touching other corpses on the same asset.
+static int skin_restore_comp(u64 comp)
+{
+    if (!comp) return 0;
+    int put_back = 0, k = 0;
+    for (int i = 0; i < nsinks; i++) {
+        if (sinks[i].comp != comp) { sinks[k++] = sinks[i]; continue; }
+        u64 sm = sinks[i].mesh;
+        int bone = sinks[i].bone, shared = 0;
+        for (int j = 0; j < nsinks; j++)
+            if (j != i && sinks[j].comp != comp && sinks[j].mesh == sm && sinks[j].bone == bone) { shared = 1; break; }
+        if (!shared && sm) {
+            float *ri = *(float **)(sm + SM_REF_BASES_INV);
+            int num = *(int *)(sm + SM_REF_BASES_INV + 8);
+            if (ri && bone >= 0 && bone < num) {
+                float *m = ri + (u64)bone * 16;
+                for (int j = 0; j < 16; j++) m[j] = sinks[i].m[j];
+                put_back++;
+            }
+        }
+    }
+    nsinks = k;
     return put_back;
 }
 
@@ -7185,7 +7247,7 @@ static void exec_slice_cmd(void *context, unsigned char *stack, void *result)
     int len = *(int *)(p + 0x20);
     float *dir = (float *)(p + 0x28);
     if (!txt || len < 2) return;
-/* 0.9.0 procedural command dispatch (commented out for 0.8.2):
+/* 0.9.0 procedural slicer commands (commented out for 0.8.2):
 #ifndef SBSLICE_HOSTED
     if (txt[0] == 'E') {
         if (txt[1] != 'u') reply_clear();
@@ -7305,7 +7367,16 @@ static void exec_slice_cmd(void *context, unsigned char *stack, void *result)
         return;
     }
     if (txt[0] == 'r') {
-        // "r<mesh asset>": that asset's sinks only (an enemy's corpse going away; its component may be gone with it)
+        // "rc<comp>": one component's sinks only (a dissolved enemy corpse); "r<mesh asset>": that asset's sinks; "r": all
+        if (len > 2 && txt[1] == 'c') {
+            u64 rf[1] = { 0 };
+            parse_fields(txt + 2, len - 2, rf, 1);
+            char msg[48] = "ok restored ";
+            char *o = put_int(msg + 12, rf[0] >= 0x10000 ? skin_restore_comp(rf[0]) : 0);
+            *o = 0;
+            skin_result(msg);
+            return;
+        }
         u64 rf[1] = { 0 };
         if (len > 1) parse_fields(txt + 1, len - 1, rf, 1);
         char msg[48] = "ok restored ";

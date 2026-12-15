@@ -89,7 +89,9 @@ end
 -- what rides them on a socket (a head's hair, earrings): PBO_None (0), only how they show (PBO_Term on her mesh
 -- stopped her ragdoll, playtest 13)
 function M.smashed.hide(q)
-  local comps, seen = { q.mesh, q.c and q.c.face }, {}
+  local comps, seen = { q.mesh }, {}
+  local face = q.c and q.c.face
+  local face_addr = valid(face) and addr(face) or nil
   try(function() q.pawn.MeshInfoList:ForEach(function(_, e) comps[#comps + 1] = e:get().MeshComponent end) end)
   -- (her upper body takes the head along)
   local head = PARTS[q.bone] and (PARTS[q.bone].kind == "head" or PARTS[q.bone].kind == "torso")
@@ -98,6 +100,9 @@ function M.smashed.hide(q)
   local function hide(c)
     local a = valid(c) and addr(c)
     if not a or seen[a] then return end
+    -- Never call HideBoneByName on the JALI face mesh (Mesh_Face / eyefix_C): on head/torso smashes the
+    -- whole face is hidden via SetVisibility(false, false) below without mutating its skeleton's RequiredBones.
+    if head and face_addr and a == face_addr then return end
     seen[a] = true
     local index = try(function() return c:GetBoneIndex(FName(q.bone)) end)
     if type(index) == "number" and index >= 0
@@ -118,6 +123,7 @@ function M.smashed.hide(q)
     end
   end
   if head then
+    if valid(face) then invisible(face) end
     for _, c in ipairs(hair_of(q.pawn)) do invisible(c) end
     for _, nm in ipairs({ "SBHair", "SBPonytail", "SBPonytailShort" }) do invisible(try(function() return q.pawn[nm] end)) end
   end

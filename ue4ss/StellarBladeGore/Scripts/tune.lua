@@ -452,6 +452,7 @@ return {
       blunt = { "hammer", "club", "mace", "fist", "punch", "gorilla", "juggernaut", "brute", "exosuit",
         "hunchback", "statue", "bodybag", "lump", "roadblock", "hedgeboar" },
       species = {               -- clawed enemies with no weapon meshes, judged by this name (a bare hand is blunt,
+        ["CH_M_NA_03"] = "claw", -- Cricket variants (M_ClriketA/B/CGrab): baked scythe/claw arms -> cuts, not bare-hand smashes
         ["CH_M_NA_13"] = "sawshark", --   but their swipes cut): class fragment -> name, matched by the sharp/blunt
                                 --   words above (the stalker: its swipes cut, never smash)
         ["CH_M_NA_42"] = "sickleraven", -- the sickle boss: its blades read as bare hands (no weapon mesh
@@ -1159,12 +1160,14 @@ return {
                                -- kind's collapsed helpers, which bend every live enemy of that kind near the cut)
     corpseHits = {             -- her swings through a corpse cut it again
       enabled = true,
-      reach = 35,              -- cm her swing's plane passes from one of its parts...
-      blade = 130,             --   ...within this many cm of her hand (her sword's reach)
+      reach = 45,              -- cm her swing's plane passes from one of its parts...
+      blade = 150,             --   ...within this many cm of her hand (her sword's reach)
+      groundReach = 175,       -- cm horizontally from her hand when slashing over a lying corpse
+      minSpeed = 600,          -- cm/s minimum hand speed so walking past a corpse doesn't cut it
       max = 4,                 -- per corpse
-      from = 0.6,              -- seconds after the kill (the killing swing itself)
-      gap = 0.5,               -- seconds between two of its hits (one cut a swing)
-      cutChance = 0.7,         -- else blood burst only
+      from = 0.22,             -- seconds after the kill (past the killing swing's follow-through)
+      gap = 0.25,              -- seconds between two of its hits (one cut per combo swing)
+      cutChance = 1.0,         -- else blood burst only
     },
     spawnDistance = 450,       -- F5 / the window: cm in front of her, in a row spawnSpread cm apart, facing her
     spawnSpread = 160,

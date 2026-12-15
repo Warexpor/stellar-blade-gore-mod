@@ -188,7 +188,7 @@ M.ROWS = {
   { key = "gore.lowArm.healAt", label = "   Grows Back At", kind = "num", min = 0.3, max = 1, step = 0.01, pct = true, help = "With Grows Back With HP: the share of her HP bar at which the arm grows back (90% by default)." },
   { key = "gore.lowArm.effect", label = "Regrow Effect", kind = "bool", help = "Grows Back With HP dissolves the arm back in with a glow. Off: it is back at once. Camp recovery restores missing parts after Eve gets up." },
   { section = "Knockdown" },
-  { key = "kd.launchOn", label = "Launched Into Ragdoll", kind = "bool", help = "When a heavy hit throws Eve off the ground right after losing HP/shield, she enters a full ragdoll. Light hits leave her standing." },
+  { key = "kd.launchOn", label = "Launched Into Ragdoll (Experimental)", kind = "bool", help = "Off by default. When a heavy hit throws Eve off the ground right after losing HP/shield, she enters a full ragdoll. Light hits leave her standing." },
   { key = "kd.launchSpeed", label = "   Launched Speed", kind = "num", min = 50, max = 8000, step = 25, unit = " cm/s", help = "Minimum speed within 0.45 s of taking damage to count as launched. Default 500." },
   { key = "kd.launchCarry", label = "   Carry Her Speed", kind = "num", min = 0, max = 5, step = 0.1, help = "Used only when Launch Speed is 0: share of her velocity carried into the ragdoll." },
   { key = "kd.knockback", label = "   Launch Speed", kind = "num", min = 0, max = 20000, step = 100, unit = " cm/s", help = "Absolute throw speed along the blow direction when launched (0 uses Carry Her Speed instead). Default 650." },

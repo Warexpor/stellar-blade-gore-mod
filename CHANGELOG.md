@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.8
+
+- Fixed live-enemy mesh stretching and death seam triangle stretching when cutting enemies (`sbslice.c`, `gore.lua`, `enemies.lua`):
+  - Preferred zero-vertex bones (`usage == 0`) via `find_zero_sink` + `borrow_bone` on `MODE_CUT` so collapsing a cut's sink matrix on a shared enemy `USkeletalMesh` does not distort skinned vertices on live enemies of the same kind and avoids exhausting helper sinks (`unsunk` seam stretches).
+  - Added per-component sink release (`rc<comp>`) in `sbslice.c` and scheduled early sink release in `gore.enemy_fading` once the dissolve finishes instead of holding shared-asset sinks for ~15 s until `enemy_gone`.
+  - Skipped follow-up upper-limb cuts (`UpperArm`/`Thigh`) on enemy corpses whose lower limb (`Forearm`/`Calf`) already flew off (`enemies.lua` `uncut_part`), eliminating 160–210 cm seam stretches across the gap.
+- Made Eve's follow-up combo hits on dead enemies reliably cut them a 2nd, 3rd, and 4th time (`enemies.lua`, `tune.lua`): lowered `enemies.corpseHits.from` (`0.6 -> 0.22 s`) and `gap` (`0.5 -> 0.25 s`), raised `cutChance` (`0.7 -> 1.0`), added a horizontal ground-corpse fallback (`groundReach = 175 cm`, `minSpeed = 600 cm/s`) so standing slashes over a lying corpse aren't rejected by chest-height plane distance, targeted neck/waist/limb kind by the struck bone while skipping already-severed stumps, and dispatched the follow-up cut on the same tick.
+- Classified Cricket Naytiba variants (`CH_M_NA_03` / Cricket A, B, C) as clawed cutters in `gore.smash.species` (`tune.lua`) and gave `gore.smash.species` precedence over generic spawn aliases in `hit_classification.lua` so their baked scythe/claw arm swipes register as cuts instead of bare-hand blunt smashes.
+- Avoided calling `HideBoneByName` on Eve's JALI face mesh (`Mesh_Face` / `eyefix_C`) during head and torso smashes (`gore_smash.lua`), hiding the face mesh via `SetVisibility(false, false)` instead to prevent `__chkstk` stack-overflow crashes on torso smashes.
+- Marked **Launched Into Ragdoll (Experimental)** (`kd.launchOn`, off by default along with all `Knockdown` triggers) as experimental on the toggle in `gui.lua` and language files while keeping the left-menu `Knockdown` tab plain.
+
 ## 0.8.7
 
 - Fixed grab-attack death crashes (`A FRenderResource was deleted without being released first!`), body flinging out of the skybox, and upper-body snap-back on subsequent deaths (especially in Boss Challenge):

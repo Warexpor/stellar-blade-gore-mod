@@ -9,19 +9,19 @@ return function(sw, get_tune, get_swing, get_gore, len, log)
 -- real: what hit her only, smash.always aside (bluntRagdoll's ask)
 function sw.blunt_alias(text)
   local tune = get_tune()
+  local low = tostring(text or ""):lower()
+  -- Explicit species overrides (tune.gore.smash.species) win over generic spawn aliases like M_ClriketCGrab.
+  for frag, name in pairs(((tune.gore or {}).smash or {}).species or {}) do
+    local f = tostring(frag):lower()
+    if f ~= "" and (low == f or low:sub(1, #f + 1) == f .. "_") then return tostring(name) end
+  end
   -- The game's actors are CH_M_NA_16_Blueprint_C_1, not "SkullHammer". Use the existing spawn definitions to
   -- resolve those opaque names; match the Blueprint boundary so CH_M_NA_16 never matches CH_M_NA_160.
-  local low = tostring(text or ""):lower()
   for _, group in ipairs({ (tune.enemies or {}).kinds or {}, (tune.bosses or {}).kinds or {} }) do
     for _, k in pairs(group) do
       local bp = type(k.bp) == "string" and k.bp:match("([^/]+)$"):lower()
       if bp and (low == bp or low:sub(1, #bp + 1) == bp .. "_") then return k.alias end
     end
-  end
-  -- clawed enemies with no weapon meshes (tune.gore.smash.species): judged by the name it gives their class
-  for frag, name in pairs(((tune.gore or {}).smash or {}).species or {}) do
-    local f = tostring(frag):lower()
-    if f ~= "" and (low == f or low:sub(1, #f + 1) == f .. "_") then return tostring(name) end
   end
 end
 function sw.blunt_of(h, real)
