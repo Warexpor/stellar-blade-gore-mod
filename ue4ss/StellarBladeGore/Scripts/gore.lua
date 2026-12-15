@@ -5310,10 +5310,17 @@ function M.enemy_gone(owner, mesh, how)
   if #cuts == 0 then
     steps[#steps + 1] = "sinks(" .. command("r") .. ")"
   else
+    local released_sm = false
     for sm in pairs(sms) do
       local shared = false
       for _, c in ipairs(cuts) do if c.sm == sm then shared = true end end
-      if not shared then steps[#steps + 1] = "sinks(" .. command(string.format("r%x", sm)) .. ")" end
+      if not shared then
+        steps[#steps + 1] = "sinks(" .. command(string.format("r%x", sm)) .. ")"
+        released_sm = true
+      end
+    end
+    if not released_sm and a then
+      steps[#steps + 1] = "sinks(" .. command(string.format("rc%x", a)) .. ")"
     end
   end
   if #bones > 0 or nc > 0 or nf > 0 then
@@ -5349,6 +5356,44 @@ function M.enemy_fading(owner, quiet)
   if M.proc then M.proc.fade(owner) end
   if not quiet or nc + nf > 0 then
     log(string.format("enemy %x %s: %d caps, %d effects removed", owner, quiet and "dissolving, a late cut's" or "dissolving", nc, nf))
+  end
+  -- Once the dissolve fade finishes, release this corpse's sinks early instead of holding shared-asset
+  -- helper bones for another ~15 s until the game pools the actor.
+  if not quiet then
+    local releaseAt = os.clock() + math.max(over, 0.5) + 1.5
+    local rel = { at = releaseAt, fn = function()
+      if not enemy.faded[owner] then return end
+      local sms, comps = {}, {}
+      local keep = {}
+      for _, c in ipairs(cuts) do
+        if enemy.owned[c] == owner then
+          if c.sm then sms[c.sm] = true end
+          if c.addr then comps[c.addr] = c.mesh end
+        else
+          keep[#keep + 1] = c
+        end
+      end
+      cuts = keep
+      if next(comps) == nil and next(sms) == nil then return end
+      local steps = {}
+      if #cuts == 0 then
+        steps[#steps + 1] = "sinks(" .. command("r") .. ")"
+      else
+        for sm in pairs(sms) do
+          local shared = false
+          for _, c in ipairs(cuts) do if c.sm == sm then shared = true end end
+          if not shared then steps[#steps + 1] = "sinks(" .. command(string.format("r%x", sm)) .. ")" end
+        end
+        for a in pairs(comps) do
+          steps[#steps + 1] = "sinks(" .. command(string.format("rc%x", a)) .. ")"
+        end
+      end
+      if #steps > 0 then
+        log(string.format("enemy %x dissolved: released sinks early %s", owner, table.concat(steps, " ")))
+      end
+    end }
+    enemy.owned[rel] = owner
+    later[#later + 1] = rel
   end
 end
 

@@ -56,7 +56,7 @@ local passive = {}
 local ctx = { tune = tune, try = try, valid = valid, log = function(s) logs[#logs + 1] = s; print("  | " .. s) end,
   live_chars = function() return chars end, keep = function(o) return { obj = o } end, held = function() return true end,
   bosses = { adopted = function(a, e, mine) logs[#logs + 1] = "adopted " .. tostring(mine) end, is_passive = function(a) return passive[a] == true end,
-    tick = function() end, died = function() end },
+    tick = function() end, died = function() end, gone = function() end },
   newobj = { watch = function() end } }
 local E = dofile("ue4ss/Mods/StellarBladeGore/Scripts/enemies.lua")
 E.init(ctx)
@@ -187,6 +187,86 @@ F.t = F.t + 0.1; E.tick(pawn, herMesh)
 check(dies == 0 and not tsim and has("kinematic again, not its death"), "a boss's bodies simulating right after its physics asset was put back: kinematic again, no death")
 F.t = F.t + 1.5; tsim = true; E.tick(pawn, herMesh)
 check(dies == 1, "simulating after the hold: its death")
+
+-- Follow-up combo slashes over a lying enemy corpse cut a 2nd and 3rd time (horizontal standing slash above floor corpse),
+-- while slow walking hand motion does not.
+local cutLog = {}
+local offSet = {}
+ctx.gore = {
+  busy = function() return false end,
+  enemy_cuts = function() return #cutLog, false end,
+  enemy_off = function() return offSet end,
+  enemy_hit = function() end,
+  enemy_gone = function() end,
+  enemy_fading = function() end,
+  enemy_cut = function(_, _, _, h, kind)
+    cutLog[#cutLog + 1] = { loc = h and h.loc, bone = h and h.bone, kind = kind }
+    if h and h.bone then offSet[h.bone] = true end
+    return "blade"
+  end,
+}
+tune.enemies.enabled = true
+tune.enemies.cutChance = 1.0
+local ePos = {
+  ["Bip001-Pelvis"] = v(80, 0, 15),
+  ["Bip001-Spine"] = v(90, 0, 15),
+  ["Bip001-Spine1"] = v(100, 0, 15),
+  ["Bip001-Spine2"] = v(110, 0, 15),
+  ["Bip001-Neck"] = v(120, 0, 15),
+  ["Bip001-Head"] = v(128, 0, 15),
+  ["Bip001-L-UpperArm"] = v(108, -20, 15),
+  ["Bip001-L-Forearm"] = v(108, -45, 15),
+  ["Bip001-R-UpperArm"] = v(108, 20, 15),
+  ["Bip001-R-Forearm"] = v(108, 45, 15),
+  ["Bip001-L-Thigh"] = v(70, -12, 15),
+  ["Bip001-L-Calf"] = v(40, -15, 15),
+  ["Bip001-R-Thigh"] = v(70, 12, 15),
+  ["Bip001-R-Calf"] = v(40, 15, 15),
+}
+local sm = F.obj("StatueMesh", "SkeletalMeshComponent", { SkeletalMesh = F.obj("CH_M_NA_40", "SkeletalMesh") })
+sm.IsSimulatingPhysics = function() return sm.sim == true end
+sm.IsVisible = function() return true end
+sm.GetNumMaterials = function() return 0 end
+sm.GetSocketLocation = function(_, b) local p = ePos[tostring(b)]; return p and v(p.X, p.Y, p.Z) end
+sm.GetParentBone = function(_, b)
+  local s = tostring(b)
+  if s == "Bip001-L-Forearm" then return F.fname("Bip001-L-UpperArm") end
+  if s == "Bip001-R-Forearm" then return F.fname("Bip001-R-UpperArm") end
+  if s == "Bip001-L-Calf" then return F.fname("Bip001-L-Thigh") end
+  if s == "Bip001-R-Calf" then return F.fname("Bip001-R-Thigh") end
+  return F.fname("Bip001-Pelvis")
+end
+local statue = F.obj("CH_M_NA_40_Blueprint_C_1", "CH_M_NA_40_Blueprint_C", { Mesh = sm, bActorIsBeingDestroyed = false, bHidden = false, bCharacterHiddenInGame = false })
+statue.K2_GetActorLocation = function() return v(80, 0, 15) end
+chars[1] = { obj = statue, addr = statue:GetAddress(), cls = "CH_M_NA_40_Blueprint_C" }
+local handAt = v(20, -40, 115)
+herMesh.GetSocketLocation = function() return v(handAt.X, handAt.Y, handAt.Z) end
+pawn.K2_GetActorLocation = function() return v(0, 0, 100) end
+pawn.GetControlRotation = function() return { Pitch = 0, Yaw = 0, Roll = 0 } end
+local function swing(pts, dt)
+  for _, p in ipairs(pts) do
+    handAt = p
+    F.t = F.t + dt
+    E.tick(pawn, herMesh)
+  end
+end
+-- Adopt alive, then kill with a fast horizontal slash at chest height (Z=115)
+F.t = F.t + 0.04; E.tick(pawn, herMesh)
+sm.sim = true
+swing({ v(20, -40, 115), v(40, 0, 115), v(20, 40, 115) }, 0.03)
+check(#cutLog == 1, "killing slash cuts the enemy once (got " .. #cutLog .. ")")
+-- Slow walk past the lying corpse (~250 cm/s): must not cut
+F.t = F.t + 0.30
+swing({ v(20, 0, 115), v(28, 0, 115), v(36, 0, 115) }, 0.04)
+check(#cutLog == 1, "slow hand motion past lying corpse does not cut")
+-- 2nd combo slash (fast horizontal swing at Z=115 over corpse at Z=15)
+swing({ v(20, -45, 115), v(45, 0, 115), v(20, 45, 115) }, 0.03)
+check(#cutLog == 2 and cutLog[2].loc and math.abs(cutLog[2].loc.Z - 15) < 5,
+  "2nd horizontal combo slash cuts lying corpse anchored on floor (got " .. #cutLog .. ")")
+-- 3rd combo slash 0.28 s later
+F.t = F.t + 0.22
+swing({ v(20, 45, 115), v(45, 0, 115), v(20, -45, 115) }, 0.03)
+check(#cutLog == 3, "3rd combo slash cuts lying corpse a third time (got " .. #cutLog .. ")")
 
 check(#F.errors == 0, "no errors (" .. table.concat(F.errors, "; ") .. ")")
 print(fails == 0 and "PASS" or "FAIL")

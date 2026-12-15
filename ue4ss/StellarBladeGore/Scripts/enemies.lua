@@ -522,7 +522,7 @@ local function kill_blow(pawn, e)
       -- the plane through the point it struck, keeping its angle
       local k = dot(sub(loc, sw.at), sw.n)
       return { loc = loc, dir = sw.dir, fwd = sw.fwd, n = sw.n, how = sw.how, push = push or sw.dir, bone = bone,
-        src = string.format("%s at %.0f cm/s", sw.how, sw.speed), off = math.abs(k) }
+        swing_t = sw.t, src = string.format("%s at %.0f cm/s", sw.how, sw.speed), off = math.abs(k) }
     end
   end
   -- no swing: a blade from her side, level, slanted or down across it, through a part of it
@@ -998,41 +998,82 @@ local function cut_off(e, bone, off)
   return false
 end
 
+local LIMB_CHILD = {
+  ["Bip001-L-UpperArm"] = "Bip001-L-Forearm",
+  ["Bip001-R-UpperArm"] = "Bip001-R-Forearm",
+  ["Bip001-L-Thigh"] = "Bip001-L-Calf",
+  ["Bip001-R-Thigh"] = "Bip001-R-Calf",
+}
+local function uncut_part(e, bone, gone)
+  if cut_off(e, bone, gone) then return false end
+  if bone == "Bip001-Spine" and gone["Bip001-Spine1"] then return false end
+  if bone == "Bip001-Neck" and gone["Bip001-Head"] then return false end
+  -- Cutting an upper limb after its lower limb already flew off stretches the seam across the gap.
+  local child = LIMB_CHILD[bone]
+  if child and gone[child] then return false end
+  return true
+end
+local function part_kind(bone, noTorso)
+  if bone == "Bip001-Neck" or bone == "Bip001-Head" then return "head" end
+  if (bone == "Bip001-Spine" or bone == "Bip001-Spine1" or bone == "Bip001-Spine2") and not noTorso then return "torso" end
+  return "limb"
+end
+
 local function corpse_hit(pawn, a, e)
   local ch = cfg().corpseHits or {}
-  if ch.enabled == false or e.want or e.hits >= (ch.max or 4) or os.clock() - e.t < (ch.from or 0.6) then return end
+  local from = ch.from or 0.22
+  if ch.enabled == false or e.want or e.hits >= (ch.max or 4) or os.clock() - e.t < from then return end
   -- one cut a swing: an arc sampled every frame struck a corpse three times in a second, on top of the killing
   -- swing's own cuts (playtest), and none while one is still opening
-  if os.clock() - (e.hitAt or -1e9) < (ch.gap or 0.5) then return end
+  if os.clock() - (e.hitAt or -1e9) < (ch.gap or 0.25) then return end
   local _, opening = ctx.gore.enemy_cuts(a)
   if opening then return end
-  local sw = her_swing(pawn, math.max(e.lastSwing or 0, e.t + (ch.from or 0.6), os.clock() - (cfg().swingWindow or 0.5)))
-  if not sw then return end
-  local reach, blade = ch.reach or 35, ch.blade or 130
+  local sw = her_swing(pawn, math.max(e.lastSwing or 0, e.t + from, os.clock() - (cfg().swingWindow or 0.5)))
+  if not sw or sw.speed < (ch.minSpeed or 600) then return end
+  local reach, blade = ch.reach or 45, ch.blade or 150
+  local groundReach = ch.groundReach or 175
+  local her = try(function() return vof(pawn:K2_GetActorLocation()) end)
   -- the parts still on its body: a cut-off arm lying by it was struck, and something else cut off (playtest)
   local gone = ctx.gore.enemy_off(a)
-  local bd, bl, bb
+  local bd, bl, bb, ground
+  local gd, gl, gb
   for _, p in ipairs(PARTS) do
-    local l = not cut_off(e, p[1], gone) and part_at(e.mesh, p)
+    local l = uncut_part(e, p[1], gone) and part_at(e.mesh, p)
     if l then
       local off = math.abs(dot(sub(l, sw.at), sw.n))
       local d = len(sub(l, sw.at))
       if off < reach and d < blade and (not bd or off < bd) then bd, bl, bb = off, l, p[1] end
+      -- Standing slashes over a lying corpse sit ~80-110 cm above its bones, so a horizontal
+      -- swing plane misses the 3D plane check even right on top of the body. Fall back to
+      -- horizontal blade reach in front of Eve for parts below her hand.
+      local dx, dy, dz = l.X - sw.at.X, l.Y - sw.at.Y, sw.at.Z - l.Z
+      local hd = math.sqrt(dx * dx + dy * dy)
+      if hd < groundReach and dz >= -35 and dz <= 155 then
+        local fx, fy = l.X - (her and her.X or sw.at.X), l.Y - (her and her.Y or sw.at.Y)
+        local fl = math.sqrt(fx * fx + fy * fy)
+        local inFront = fl < 90 or (sw.fwd and (fx * sw.fwd.X + fy * sw.fwd.Y) / fl >= 0.1)
+        if inFront and (not gd or hd < gd) then gd, gl, gb = hd, l, p[1] end
+      end
     end
   end
+  if not bl and gl then bd, bl, bb, ground = gd, gl, gb, true end
   if not bl then return end
   e.lastSwing, e.hitAt = sw.t, os.clock()
   e.hits = e.hits + 1
-  local k = dot(sub(bl, sw.at), sw.n)
-  local loc = vec(bl.X - k * sw.n.X, bl.Y - k * sw.n.Y, bl.Z - k * sw.n.Z)
-  if math.random() > (ch.cutChance or 0.7) then
+  local loc = bl
+  if not ground then
+    local k = dot(sub(bl, sw.at), sw.n)
+    loc = vec(bl.X - k * sw.n.X, bl.Y - k * sw.n.Y, bl.Z - k * sw.n.Z)
+  end
+  if math.random() > (ch.cutChance or 1.0) then
     if ctx.gore then ctx.gore.enemy_hit(a, e.obj, e.mesh, loc) end
     return
   end
-  e.want = { t = os.clock(), kind = "limb", loc = loc, what = "corpse hit", blade_only = true,
+  e.want = { t = os.clock(), kind = part_kind(bb, e.kind.noTorso), loc = loc, what = "corpse hit", blade_only = true,
     pel = bone_loc(e.mesh, "Bip001-Pelvis"),
-    src = string.format("%s at %.0f cm/s, %.0f cm off %s", sw.how, sw.speed, bd, bb),
+    src = string.format("%s at %.0f cm/s, %.0f cm off %s%s", sw.how, sw.speed, bd, bb, ground and " (ground)" or ""),
     h = { loc = loc, dir = sw.dir, fwd = sw.fwd, n = sw.n, how = sw.how, push = sw.dir, bone = bb } }
+  try_cut(pawn, a, e)
 end
 
 -- the spawner's Kill nearest (and End): the followed character nearest her goes down as a ragdoll, which the
@@ -2148,6 +2189,7 @@ function M.tick(pawn, mesh, tm)
               end
               if cut_now then
                 local h = kill_blow(pawn, e)
+                if h.swing_t then e.lastSwing = h.swing_t end
                 e.want = { t = os.clock(), h = h.loc and h or nil, kind = roll_kind(), loc = h.loc, what = "killed", pel = pel,
                   src = string.format("blow %s at %s", h.src, v3(h.loc)) }
                 -- the cut starts on this tick, on the death hit, not a tick after the fall: when gore is busy
