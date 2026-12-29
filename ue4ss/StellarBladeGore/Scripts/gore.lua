@@ -322,7 +322,14 @@ function M.skin_cut_cloth(mesh, suspend)
   local asset = try(function() return mesh.SkeletalMesh end)
   local sa = valid(asset) and addr(asset)
   local a = sa and addr(mesh)
-  if not a or M.cutCloth[a] then return end
+  if not a then return end
+  local existing = M.cutCloth[a]
+  if existing then
+    if suspend and not existing.resume and try(function() return mesh.bDisableClothSimulation end) == false then
+      if try(function() mesh.bDisableClothSimulation = true; return true end) then existing.resume = true end
+    end
+    return
+  end
   local count = try(function() return asset.MeshClothingAssets:GetArrayNum() end)
   if type(count) ~= "number" and not suspend then
     -- Keep the wedding dress workaround on builds that cannot expose the array.
@@ -330,16 +337,19 @@ function M.skin_cut_cloth(mesh, suspend)
     if not path:lower():find("/game/cnsrepacked/5a2518e03d16a0cd/", 1, true) then return end
   elseif count == 0 then return end
   local weight = try(function() return mesh.ClothBlendWeight end)
-  if type(weight) ~= "number" or weight <= 0 then return end
+  local hasWeight = type(weight) == "number" and weight > 0
+  -- Suspend NvCloth simulation on any mesh carrying clothing assets so releasing skin-weight overrides or
+  -- recreating the physics state (e.g. camp arm restoration on CNS cloth outfits) cannot crash mid-step.
+  local wantSuspend = suspend or (type(count) == "number" and count > 0)
+  local disabled = wantSuspend and try(function() return mesh.bDisableClothSimulation end)
+  if not hasWeight and disabled ~= false then return end
   local held = ctx.keep(mesh)
   if not ctx.alive(held) then return end
-  local disabled = suspend and try(function() return mesh.bDisableClothSimulation end)
   local resume = disabled == false and try(function() mesh.bDisableClothSimulation = true; return true end)
-  if try(function() mesh.ClothBlendWeight = 0; return true end) then
-    M.cutCloth[a] = { held = held, weight = weight, asset = sa, resume = resume }
+  local changedWeight = hasWeight and try(function() mesh.ClothBlendWeight = 0; return true end) or false
+  if changedWeight or resume then
+    M.cutCloth[a] = { held = held, weight = changedWeight and weight or nil, asset = sa, resume = resume }
     log("cut cloth: using skinned clothing on " .. name_of(mesh))
-  elseif resume then
-    try(function() mesh.bDisableClothSimulation = false end)
   end
 end
 function M.protect_death_cloth(mesh)
@@ -350,7 +360,7 @@ function M.restore_cut_cloth(a, snapshot)
   local held = snapshot.held
   if ctx.alive_ask({ held }) and held.alive and valid(held.obj) then
     try(function()
-      if held.obj.ClothBlendWeight == 0 then held.obj.ClothBlendWeight = snapshot.weight end
+      if snapshot.weight and held.obj.ClothBlendWeight == 0 then held.obj.ClothBlendWeight = snapshot.weight end
       if snapshot.resume and held.obj.bDisableClothSimulation then held.obj.bDisableClothSimulation = false end
     end)
   end
@@ -1636,10 +1646,12 @@ local function hide_gone(pieces, bones)
   for _, c in ipairs(pieces or {}) do
     local any = false
     for _, b in ipairs(bones or {}) do
-      if b ~= "Bip001-Head" and valid(c) and try(function() return c:GetBoneIndex(FName(b)) end) ~= -1
-        and try(function() c:HideBoneByName(FName(b), 0); return true end) then
-        hid[#hid + 1] = { comp = c, bone = b }
-        any = true
+      if b ~= "Bip001-Head" and valid(c) and try(function() return c:GetBoneIndex(FName(b)) end) ~= -1 then
+        if M.rig then M.rig(c, false) end
+        if try(function() c:HideBoneByName(FName(b), 0); return true end) then
+          hid[#hid + 1] = { comp = c, bone = b }
+          any = true
+        end
       end
     end
     if any then n = n + 1; names[#names + 1] = name_of(c) end
@@ -3615,7 +3627,7 @@ local split_plane = dofile("ue4ss/Mods/StellarBladeGore/Scripts/split_plane.lua"
   vec, sub, add, scale, norm, dot, cross, function() return try end)
 
 -- Outfit animation state is restored on recovery and discarded on world changes.
-dofile("ue4ss/Mods/StellarBladeGore/Scripts/outfit_animation.lua")(M, function() return try, valid end)
+dofile("ue4ss/Mods/StellarBladeGore/Scripts/outfit_animation.lua")(M, function() return try, valid end, function() return ctx end)
 
 -- arm cuts before it (a blade through her arm raised to block, then down her length: M.blow) are kept; any other
 -- cut and she isn't split
@@ -4466,6 +4478,22 @@ local function finish_piece_release(ref)
   if not valid(c) then return true end
   local reply = command(string.format("x%x,0,1", ref.addr))
   if reply:match("^ok cleared") then
+    -- Destroying a cloth/physics-carrying clone in the same tick can crash mid-step; stop tick/physics,
+    -- detach, and defer destruction to the next frame (guarded by M.ghostGen against world reload).
+    local gen = M.ghostGen or 0
+    try(function() c:SetHiddenInGame(true, false) end)
+    try(function() c:SetComponentTickEnabled(false) end)
+    try(function() c:SetAllBodiesSimulatePhysics(false) end)
+    try(function() c:SetSimulatePhysics(false) end)
+    try(function() c:K2_DetachFromComponent(1, 1, 1, false) end)
+    if type(ExecuteWithDelay) == "function" then
+      ExecuteWithDelay(0, function()
+        if (M.ghostGen or 0) == gen and (not (ctx and ctx.alive) or ctx.alive(ref) == true) and valid(c) then
+          try(function() c:K2_DestroyComponent(c) end)
+        end
+      end)
+      return true
+    end
     return try(function() c:K2_DestroyComponent(c); return true end) == true
   end
   if not ref.hidden then
@@ -4786,6 +4814,7 @@ dofile("ue4ss/Mods/StellarBladeGore/Scripts/gore_watch.lua")(M, {
 function M.tick(pawn, tm)
   -- F3 text and object guards use SBSlice even when cuts are disabled.
   native_tick()
+  if M.rig_tick then M.rig_tick() end
   if #piece_releases > 0 then
     local now = os.clock()
     for i = #piece_releases, 1, -1 do
@@ -5051,12 +5080,27 @@ local function cleanup_eve(pawn, mesh, theirs)
     if valid(pc) then try(function() pc:BreakConstraint() end); try(function() pc:K2_DestroyComponent(pc) end); nh = nh + 1 end
   end
   hung = {}
-  M.rig_back()
+  local hadHidden = #hid > 0 or #M.smashed.bones > 0
   if ctx.reset_pairs and valid(mesh) then try(function() ctx.reset_pairs(mesh) end) end
   if #cuts == 0 then
+    restore_rehomed()
+    M.smashed.back()
+    M.rig_back(hadHidden and 0.5 or nil)
     if n > 0 then log(string.format("removed %d blood effects", n)) end
     release_lods()
     return
+  end
+  -- Suspend NvCloth simulation on Eve's body and outfit components before releasing skin overrides
+  -- and recreating physics state (CNS cloth outfits like Lily's Wardrobe otherwise crash mid-step).
+  if valid(mesh) then M.skin_cut_cloth(mesh, true) end
+  for _, c in ipairs(cuts) do if valid(c.mesh) then M.skin_cut_cloth(c.mesh, true) end end
+  if valid(pawn) then
+    try(function()
+      pawn.MeshInfoList:ForEach(function(_, e)
+        local comp = e:get().MeshComponent
+        if valid(comp) then M.skin_cut_cloth(comp, true) end
+      end)
+    end)
   end
   local steps = {}
   local function step(label, fn) steps[#steps + 1] = label .. (try(function() fn(); return true end) and "" or "!") end
@@ -5149,6 +5193,9 @@ local function cleanup_eve(pawn, mesh, theirs)
   end
   -- her joints are whole again: nothing of her is cut off any more (active.lua's severed bones)
   if ctx.on_mended and valid(mesh) then try(function() ctx.on_mended(mesh) end) end
+  -- Re-enable post-process AnimBPs only after bones are unhidden and physics rebuilt (deferred when bones
+  -- were hidden, so UnHideBoneByName can compute fresh unit-scale transforms before XXTB_Core_ABP_C ticks).
+  M.rig_back(hadHidden and 0.5 or nil)
   log(string.format("undid cut of %s: %d caps, %d effects, %s", table.concat(bones, ","), k, n, table.concat(steps, " ")))
 end
 
@@ -5481,6 +5528,87 @@ function M.photo_unshield()
 end
 
 function M.state() return native.state end
+
+-- Fast check for unload hooks: true only while at least one native skin-weight override or held sink exists.
+function M.has_any_overrides()
+  return #cuts > 0 or M.pieceHid ~= nil or #piece_releases > 0 or #clones > 0 or M.sinksHeld ~= nil
+end
+
+local function unload_live(o)
+  if not o then return false end
+  if ctx and ctx.keep and ctx.alive then return ctx.alive(ctx.keep(o)) == true end
+  return valid(o)
+end
+
+-- Release a single cut enemy's skin-weight overrides before UE4 destroys its component during teardown/unload.
+function M.release_enemy_for_unload(ownerAddr, why)
+  if not ownerAddr or native.state ~= "ready" then return 0 end
+  local has = pending and pending.owner == ownerAddr
+  local meshes, seen, mainMesh = {}, {}, nil
+  for _, c in ipairs(cuts) do
+    if enemy.owned[c] == ownerAddr then
+      has = true
+      if c.addr and not seen[c.addr] then
+        seen[c.addr] = true
+        meshes[#meshes + 1] = { mesh = c.mesh, addr = c.addr }
+        if c.bone ~= "face" and not mainMesh then mainMesh = c.mesh end
+      end
+    end
+  end
+  if not has then return 0 end
+  local released = 0
+  for _, m in ipairs(meshes) do
+    if unload_live(m.mesh) then
+      command(string.format("x%x,0,1", m.addr))
+      released = released + 1
+    end
+  end
+  M.enemy_gone(ownerAddr, mainMesh, "destroyed")
+  if released > 0 then
+    log(string.format("pre-unload (%s): released %d enemy skin-weight override(s) for %x", tostring(why), released, ownerAddr))
+  end
+  return released
+end
+
+-- Release every active OverrideSkinWeights render resource before map/level teardown destroys components
+-- (UE 4.26 deletes FSkinWeightVertexBuffer without releasing it if a component is GC'd with overrides active:
+-- "LowLevelFatalError: A FRenderResource was deleted without being released first!").
+function M.release_for_unload(why)
+  if native.state ~= "ready" or not M.has_any_overrides() then return 0 end
+  local done, released = {}, 0
+  local function release_comp(comp, a, stopSim)
+    a = a or (comp and addr(comp))
+    if not a or done[a] then return end
+    done[a] = true
+    if not unload_live(comp) then return end
+    if stopSim then
+      try(function()
+        if M.cutCloth[a] then comp.bDisableClothSimulation = true end
+      end)
+      try(function() comp:SetAllBodiesSimulatePhysics(false) end)
+      try(function() comp:SetSimulatePhysics(false) end)
+    end
+    command(string.format("x%x,0,1", a))
+    released = released + 1
+  end
+  if M.pieceHid then
+    for _, c in ipairs(M.pieceHid.copies or {}) do release_comp(c, nil, true) end
+  end
+  for _, ref in ipairs(piece_releases) do
+    if ctx.alive and ctx.alive(ref) == true then release_comp(ref.obj, ref.addr, true) end
+  end
+  for _, c in ipairs(clones) do release_comp(c, nil, true) end
+  for _, c in ipairs(cuts) do release_comp(c.mesh, c.addr, true) end
+  for _, pc in ipairs(hung) do
+    if unload_live(pc) then try(function() pc:BreakConstraint() end) end
+  end
+  local sr = command("r")
+  cuts, clones, forced, hung, pending, queued, piece_releases, M.pieceHid, M.sinksHeld = {}, {}, {}, {}, nil, {}, {}, nil, nil
+  M.cutCloth = {}
+  M.ghostGen = (M.ghostGen or 0) + 1
+  log(string.format("pre-unload (%s): released %d skin-weight override(s), sinks(%s)", tostring(why), released, tostring(sr)))
+  return released
+end
 
 -- a new Eve (the level reloaded after a death): drop every object held from the old one without touching it. Its
 -- memory may be gone, and UE4SS's IsValid reads it: the first tick after the reload crashed the game.

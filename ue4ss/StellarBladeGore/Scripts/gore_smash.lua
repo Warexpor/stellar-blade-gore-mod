@@ -90,13 +90,14 @@ end
 -- stopped her ragdoll, playtest 13)
 function M.smashed.hide(q)
   local comps, seen = { q.mesh }, {}
-  local face = q.c and q.c.face
-  local face_addr = valid(face) and addr(face) or nil
-  try(function() q.pawn.MeshInfoList:ForEach(function(_, e) comps[#comps + 1] = e:get().MeshComponent end) end)
   -- (her upper body takes the head along)
   local head = PARTS[q.bone] and (PARTS[q.bone].kind == "head" or PARTS[q.bone].kind == "torso")
+  local face = (q.c and q.c.face) or (head and M.face_of and M.face_of(q.pawn, q.mesh))
+  local face_addr = valid(face) and addr(face) or nil
+  try(function() q.pawn.MeshInfoList:ForEach(function(_, e) comps[#comps + 1] = e:get().MeshComponent end) end)
   local nb, nv = 0, 0
   local started = os.clock()
+  local disableRig = not q.quiet or q.bone == "Bip001-Spine1" or q.bone == "Bip001-Pelvis"
   local function hide(c)
     local a = valid(c) and addr(c)
     if not a or seen[a] then return end
@@ -105,10 +106,18 @@ function M.smashed.hide(q)
     if head and face_addr and a == face_addr then return end
     seen[a] = true
     local index = try(function() return c:GetBoneIndex(FName(q.bone)) end)
-    if type(index) == "number" and index >= 0
-      and try(function() c:HideBoneByName(FName(q.bone), 0); return true end) then
-      M.smashed.bones[#M.smashed.bones + 1] = { c = c, b = q.bone }
-      nb = nb + 1
+    if type(index) == "number" and index >= 0 then
+      -- Disable post-process AnimBP (e.g. XXTB_Core_ABP_C) before HideBoneByName scales the subtree to zero,
+      -- otherwise evaluating zero-scaled bones on the next anim tick freezes or crashes the game.
+      if disableRig and M.rig then M.rig(c, false) end
+      if try(function() c:HideBoneByName(FName(q.bone), 0); return true end) then
+        M.smashed.bones[#M.smashed.bones + 1] = { c = c, b = q.bone }
+        nb = nb + 1
+      end
+    elseif head and disableRig and M.rig and valid(try(function() return c:GetPostProcessInstance() end)) then
+      -- Master-posed outfit components can evaluate zero-scaled torso/head bones from the main mesh even without
+      -- owning the hidden bone directly.
+      M.rig(c, false)
     end
   end
   for _, c in ipairs(comps) do hide(c) end

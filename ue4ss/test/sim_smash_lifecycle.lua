@@ -60,13 +60,13 @@ for i=1,90 do
     check(false, "death " .. i .. ": " .. wanted .. " smash/chunk count (" .. got .. ")")
   else counts[wanted] = counts[wanted]+1 end
   if wanted ~= "limb" then
-    if hair.visible or earring.visible or not T.face.hiddenBones[wanted == "head" and "Bip001-Head" or "Bip001-Spine1"] then
-      check(false, "death " .. i .. ": hair, earring and face removed with " .. wanted)
+    if hair.visible or earring.visible or T.face.visible or next(T.face.hiddenBones) then
+      check(false, "death " .. i .. ": hair, earring and face removed via visibility (no HideBoneByName on face) with " .. wanted)
     end
   end
   E.respawn()
   F.run(0.3, pawn)
-  if live() ~= 0 or next(E.hiddenBones) or next(T.face.hiddenBones) or not hair.visible or not earring.visible then
+  if live() ~= 0 or next(E.hiddenBones) or next(T.face.hiddenBones) or not T.face.visible or not hair.visible or not earring.visible then
     check(false, "death " .. i .. ": respawn left pieces or visibility changes")
   end
 end

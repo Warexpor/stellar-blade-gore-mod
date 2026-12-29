@@ -35,7 +35,7 @@
 -- Log: ue4ss/Mods/StellarBladeGore/stellarbladegore.log (also mirrored into UE4SS.log).
 
 local MOD = "StellarBladeGore"
-local VERSION = "0.8.8"
+local VERSION = "0.8.9"
 local LOG_PATH = "ue4ss/Mods/StellarBladeGore/stellarbladegore.log"
 local POLL_MS = 33
 local TRACE_EVERY = 3       -- log motion every 3rd poll (~10 Hz)
@@ -179,10 +179,17 @@ local function ragdoll_now(why, quiet)
   if not valid(mesh) then return end
   if goreCtx.convulse then try(function() goreCtx.convulse.to_ragdoll() end) end
   if goreCtx.ensure_ragdoll_collision then goreCtx.ensure_ragdoll_collision(mesh) end
-  try(function() mesh:SetSimulatePhysics(true) end)
-  try(function() mesh:SetAllBodiesSimulatePhysics(true) end)
+  local hasOpenCuts = goreCtx.has_open_cuts and goreCtx.has_open_cuts(mesh)
+  if not hasOpenCuts then try(function() mesh:SetSimulatePhysics(true) end) end
   try(function() mesh:SetAllBodiesBelowSimulatePhysics(FName("Bip001"), true, true) end)
+  if not hasOpenCuts then
+    try(function() mesh:SetAllBodiesSimulatePhysics(true) end)
+  elseif try(function() return mesh:IsSimulatingPhysics(FName("Bip001-Pelvis")) end) ~= true then
+    try(function() mesh:SetSimulatePhysics(true) end)
+    try(function() mesh:SetAllBodiesBelowSimulatePhysics(FName("Bip001"), true, true) end)
+  end
   try(function() mesh:WakeAllRigidBodies() end)
+  if hasOpenCuts and gore and gore.rebreak_cuts then try(function() gore.rebreak_cuts(mesh) end) end
   log(string.format("animated death: ragdoll after all (%s), pelvis simulating %s", why,
     tostring(try(function() return mesh:IsSimulatingPhysics(FName("Bip001-Pelvis")) end))))
   if rag then
@@ -771,10 +778,11 @@ local function on_start(pawn, mesh)
     log("ragdoll: restored simulation after physics asset setup: " .. tostring(try(function()
       return mesh:IsSimulatingPhysics(FName("Bip001-Pelvis")) end)))
   end
-  -- Re-break already-opened cuts when physfix rebuilt the physics asset or when a grab/finisher
-  -- ragdoll starts (the game's own StartRagdoll at grab end can re-engage mid-finisher cut joints).
-  local grabEnd = wasUpperHeld or (goreCtx.grab_end and goreCtx.grab_end())
+  -- Re-break already-opened cuts when physfix rebuilt the physics asset, on grab/finisher deaths,
+  -- or when a lethal hit opened a cut before the game's generic StartRagdoll (e.g. Raven clash kill).
+  local grabEnd = wasUpperHeld or (goreCtx.grab_end and goreCtx.grab_end(mesh))
   if ((hasOpenCuts and grabEnd) or (physfix and (physfix.remakes or 0) > remakes)) and gore and gore.rebreak_cuts then
+    saved.rebreakOnStart = true
     try(function() gore.rebreak_cuts(mesh) end)
   end
   if gore then
@@ -1051,7 +1059,7 @@ local function on_end(pawn, mesh)
   ah.finisherId, ah.groundSlammed, ah.slamPrev = nil, nil, nil
   -- a real death's respawn loads the level next: nothing from the pak meanwhile (goreCtx.may_load)
   if not saved.manual then goreCtx.quietUntil = os.clock() + 15 end
-  after, lastRecover, respawned, screen.stuck.at = 0, -100, false, nil
+  after, lastRecover, respawned, screen.stuck.at, screen.blackFade = 0, -100, false, nil, nil
   rel.pin.n, rel.pin.at, rel.pin.told = 0, -100, false
   rel.unstick(pawn)
   capsule_report()
@@ -1221,6 +1229,7 @@ local function sandbox_recover(why)
   local pawn = find_eve()
   local mesh = pawn and try(function() return pawn.Mesh end)
   if not valid(mesh) then return end
+  if active then saved.recovering = true end
   if goreCtx.kdl then goreCtx.kdl.push, goreCtx.kdl.hold, goreCtx.kdl.getup = nil, nil, nil end
   try(function() mesh:SetAllBodiesSimulatePhysics(false) end)
   try(function() mesh:SetSimulatePhysics(false) end)
@@ -1350,8 +1359,14 @@ local meshHit, meshKey = nil, nil
 goreCtx.hit_at = function() return meshHit and meshHit.t end
 -- shared hit/recovery state table (holds low-HP arm, lethal watch, grab, guard, and test state)
 local hm = {}
-goreCtx.grab_end = function()
-  return hm.taken ~= nil or hm.grabHold ~= nil or (hm.lethal ~= nil and (hm.lethal.grab ~= nil or hm.lethal.finisher == true))
+goreCtx.grab_end = function(mesh)
+  if hm.taken ~= nil or hm.grabHold ~= nil then return true end
+  if not hm.lethal then return false end
+  if hm.lethal.grab ~= nil or hm.lethal.finisher == true or hm.lethal.cut == true then return true end
+  return valid(mesh) and gore ~= nil and (gore.has_cut(mesh, "Bip001-Spine1") or gore.has_cut(mesh, "Bip001-Head"))
+end
+goreCtx.lethal_delay = function()
+  return hm.lethal and (os.clock() - (hm.lethal.hitT or hm.lethal.t)) or nil
 end
 local function vof(v) return v and { X = v.X, Y = v.Y, Z = v.Z } or nil end
 local function poll_mesh_hit(mesh)
@@ -2194,7 +2209,8 @@ function hm.hud_dead(t)
   end
   local st = screen.hudState
   if not (type(st) == "number" and at) then return nil end
-  if st < 1 or st > 2 then return nil end
+  -- Only state 1 (Dead) proves Eve is dead; state 2 (DeadRespawn) means respawn/resurrection already started.
+  if st ~= 1 then return nil end
   if at < t - 0.5 then return nil end
   return string.format("the death HUD says Dead (state %d, %.2f s in)", st, at - t)
 end
@@ -2257,6 +2273,14 @@ end; hm.armed = true; return
   local lt = hm.lethal
   if lt and not lt.missed and os.clock() - lt.t > 0.1 and os.clock() >= (lt.screenAt or 0) then
     lt.screenAt = os.clock() + 0.1
+    -- Never take over into a late ragdoll after the player already pressed a death-screen button (R / F):
+    -- hijacking the camera / collapsing WB_MainHUD_Dead mid-resurrection caused a black screen.
+    if screen.pressAt and screen.pressAt >= lt.t - 0.5 then
+      lt.missed = true
+      log(string.format("death: skipped takeover %.2f s after HP bar hit 0 (a death screen button was already pressed)",
+        os.clock() - lt.t))
+      return
+    end
     -- in an enemy's grab: the death waits till it lets go (its montage over) or grab.most s, then comes as any (the
     -- killing cut made at the hit already, the limb or head off while it holds her)
     if lt.grab then
@@ -2290,10 +2314,17 @@ end; hm.armed = true; return
     local wet = lt.wet
     local swim = mm == 4 and ((tune.kd or {}).waterDeath == false)
     local mn = hm.montage(mesh)
+    local animOff = (tune.active or {}).animated == false
     local hazard = mn and (mn:find("P_Eve_Dead_Laser", 1, true) or mn:find("P_Eve_Dead_Falling", 1, true))
+    local deadMont = animOff and not lt.grab and os.clock() - lt.t >= 0.15 and mn
+      and (mn:find("Dead", 1, true) or mn:find("Die", 1, true))
+      and not mn:find("Grab", 1, true) and not hm.scripted(mn)
+      and not (wet and mn:find("Swim", 1, true)) and mn or nil
     local swimShow = wet and mn and mn:find("Swim", 1, true) and mn or nil
     local laserHit = lt.laser and os.clock() - lt.t >= 0.25
-    local hudDead = not lt.grab and not lt.at and os.clock() - lt.t >= 0.25 and hm.hud_dead(lt.t) or nil
+    -- Allow HUD Dead confirmation on enemy-hit deaths too (after a 0.35 s grace so normal ragdoll keys win first).
+    local hudGrace = lt.at and 0.35 or 0.25
+    local hudDead = not lt.grab and os.clock() - lt.t >= hudGrace and hm.hud_dead(lt.t) or nil
     local wetZero = false
     if wet and lt.instant == true then
       if lt.hpAt == nil or os.clock() - lt.hpAt > 0.3 then
@@ -2308,7 +2339,7 @@ end; hm.armed = true; return
       end
     end
     local wetConfirmed = wet and wetZero and os.clock() - lt.t >= 1.2
-    local proof = hazard and mn or laserHit and "a laser beam on her" or hudDead
+    local proof = (hazard and mn) or (deadMont and ("vanilla death montage: " .. deadMont)) or (laserHit and "a laser beam on her") or hudDead
       or (swimShow and ("drowning: " .. mn))
       or (wetConfirmed and "HP 0 in water")
       or hm.dead_proof(lt.t)
@@ -2318,7 +2349,7 @@ end; hm.armed = true; return
         log(string.format("lethal hit: her HP bar at 0 as she landed from a %.0f cm drop, her movement on (mode %s), "
           .. "the death screen not playing: alive at 1 HP so far, watched on", hm.landAny.drop, tostring(mm)))
       end
-    elseif hazard or laserHit or hudDead or swimShow or wetConfirmed or death_screen() then
+    elseif hazard or deadMont or laserHit or hudDead or swimShow or wetConfirmed or death_screen() then
       lt.missed = true
       local now = os.clock()
       local land = not wet and hm.landAny and (math.abs(lt.t - hm.landAny.t) < 1.5 or now - hm.landAny.t < 1.5) and hm.landAny
@@ -3219,6 +3250,7 @@ local function hook_once()
     local ok, err = pcall(RegisterHook, path, function(ctx)
       local o = try(function() return ctx:get() end)
       lg.v(string.format("HOOK %s on %s", label, name(o)))
+      if label == "NotifyBP_ReInitActor" then hm.unloading = nil end
       if label == "NotifyBP_ReInitActor" and after >= 0 then respawned, after, lastRecover, screen.stuck.at = true, 0, -100, nil end
       -- the game respawning her while she is still down (its death screen's button never seen): got up at once, not
       -- broken and with her weapon on the floor for the 1-2 s till the fallback timer (playtest)
@@ -3235,6 +3267,33 @@ local function hook_once()
   for _, f in ipairs({ "NotifyBP_ReInitActor", "NotifyBP_InitActor", "NotifyBP_SetMesh", "ApplyMeshInfo" }) do
     h(bp .. f, f)
   end
+  -- Release active skin-weight overrides before UE4 destroys components during map travel (e.g. Great Desert ->
+  -- Xion elevator with a severed arm), avoiding UE 4.26's unreleased FRenderResource LowLevelFatalError.
+  local function on_unload_actor(ctx, label)
+    if not (gore and gore.has_any_overrides and gore.has_any_overrides()) then return end
+    local o = try(function() return ctx:get() end)
+    local a = o and try(function() return o:GetAddress() end)
+    if not a then return end
+    if a == pawnAddr then
+      hm.on_pre_unload(label)
+    elseif gore.release_enemy_for_unload then
+      gore.release_enemy_for_unload(a, label)
+    end
+  end
+  for _, spec in ipairs({
+    { bp .. "ReceiveEndPlay", "Eve:ReceiveEndPlay" },
+    { "/Script/Engine.Actor:ReceiveEndPlay", "Actor:ReceiveEndPlay" },
+    { bp .. "NotifyBP_ReleaseActor", "Eve:NotifyBP_ReleaseActor" },
+    { "/Script/SB.SBCharacter:NotifyBP_ReleaseActor", "SBCharacter:NotifyBP_ReleaseActor" },
+  }) do
+    local okU, errU = pcall(RegisterHook, spec[1], function(ctx) on_unload_actor(ctx, spec[2]) end)
+    log(string.format("hook %s: %s", spec[2], okU and "ok" or tostring(errU)))
+  end
+  local okPm, errPm = pcall(RegisterHook, "/Script/SB.SBGameInstance:PreLoadMap", function()
+    if not (gore and gore.has_any_overrides and gore.has_any_overrides()) then return end
+    hm.on_pre_unload("PreLoadMap")
+  end)
+  log(string.format("hook PreLoadMap: %s", okPm and "ok" or tostring(errPm)))
   for _, f in ipairs({ "ActorPlayCustomAnimSequence", "ActorPlayCustomAnimName" }) do
     local path = "/Script/SB.SBCharacter:" .. f
     if valid(try(function() return StaticFindObject(path) end)) then
@@ -3341,6 +3400,12 @@ local function animated_death(pawn, mesh, hit)
   -- opened under it read as reattached once the show moved her on. Full ragdoll, no fall.
   if goreCtx.grabDeath and goreCtx.grabDeath() then
     log("death: grab death, the ragdoll instead of an animated fall")
+    return false
+  end
+  -- An early waist or head cut (e.g. clash/finisher bisection before Boss Challenge's death show) must never
+  -- turn physics back off and snap the upper body back onto an animated fall.
+  if gore and (gore.has_cut(mesh, "Bip001-Spine1") or gore.has_cut(mesh, "Bip001-Head")) then
+    log("death: waist or head already cut, the ragdoll instead of an animated fall")
     return false
   end
   local marked, v = animated_marker(pawn)
@@ -3547,12 +3612,28 @@ hm.CARRY_HP, hm.CARRY_FULL_S = 0.02, 60
 -- while she plays: the parts cut off her alive, and her HP bar, for a level change
 function hm.carry_note(pawn, mesh)
   -- (not while a carry is under way: the new level's HP bar reads full till the game sets it, and that full bar was
-  -- taken for hers, sim)
-  if not gore or hm.restHeal or hm.regrow or hm.ghost or hm.carry or hm.lethal then return end
+  -- taken for hers, sim; and not after pre-unload already cleared overrides ahead of the map change)
+  if not gore or hm.restHeal or hm.regrow or hm.ghost or hm.carry or hm.lethal or hm.unloading then return end
   local parts = gore.cut_parts(mesh)
   if #parts == 0 then hm.carryParts = nil; return end
   hm.carryParts = parts
   hm.carryBar = hm.lowLast or (goreCtx.glass and goreCtx.glass.bar_pct(false)) or hm.carryBar
+end
+function hm.on_pre_unload(why)
+  if not gore or not gore.release_for_unload then return end
+  if not active and not hm.restHeal and not hm.unloading and valid(cachedPawn) then
+    local mesh = try(function() return cachedPawn.Mesh end)
+    if valid(mesh) then hm.carry_note(cachedPawn, mesh) end
+  end
+  hm.unloading = true
+  if hm.ghost or hm.regrow then
+    gore.fire("Z")
+    hm.ghost, hm.regrow = nil, nil
+  end
+  local n = gore.release_for_unload(why)
+  if n and n > 0 and hm.carryParts and #hm.carryParts > 0 then
+    log(string.format("pre-unload (%s): saved %s to carry into the next level", tostring(why), table.concat(hm.carryParts, ", ")))
+  end
 end
 -- the level gone: what goes on with her into the new one (forget_world)
 function hm.carry_take(dead)
@@ -3754,6 +3835,7 @@ local function tick()
   -- a death taken over (hm.take) with the player moving her: she lived, so the ragdoll ends and she gets up, not left
   -- walking about with her body on the floor (playtest). Her movement mode alone is no sign: the game's falling death
   -- leaves it on, walking (playtest); her acceleration is the player's input, none in a death
+  local takeoverCancelled = false
   if hm.taken and (not active or saved.manual) then hm.taken = nil end
   if hm.taken and sim then
     local mm = try(function() return pawn.CharacterMovement.MovementMode end)
@@ -3764,6 +3846,7 @@ local function tick()
       log(string.format("death: taken over %.1f s ago, but the player moves her (mode %s, input %.0f): she lives, the "
         .. "ragdoll ends", os.clock() - hm.taken.t, tostring(mm), push))
       hm.taken = nil
+      takeoverCancelled = true
       try(function() mesh:SetAllBodiesSimulatePhysics(false) end)
       try(function() mesh:SetSimulatePhysics(false) end)
       sim = false
@@ -3774,6 +3857,7 @@ local function tick()
     if not (hm.hud_dead(hm.wetDeath.t) or hm.dead_proof(hm.wetDeath.t)) then
       log(string.format("death: taken over in water %.1f s ago with no game death: ending ragdoll", os.clock() - hm.wetDeath.t))
       hm.wetDeath = nil
+      takeoverCancelled = true
       try(function() mesh:SetAllBodiesSimulatePhysics(false) end)
       try(function() mesh:SetSimulatePhysics(false) end)
       sim = false
@@ -3839,6 +3923,10 @@ local function tick()
   if hm.take and not sim and not active then
     local tk = hm.take
     hm.take = nil
+    if (tune.active or {}).animated == false then
+      local ai = try(function() return mesh:GetAnimInstance() end)
+      if valid(ai) then try(function() ai:Montage_Stop(0, nil) end) end
+    end
     if gore then gore.protect_death_cloth(mesh) end
     hm.takeColl = ragdoll_collision(mesh)
     if gore and gore.upper_held and gore.upper_held(mesh) then
@@ -4009,6 +4097,9 @@ local function tick()
       if not animated and rag and valid(mesh) then
         local started = os.clock()
         rag.start(pawn, mesh, "death", h and h.push)
+        if saved.rebreakOnStart and goreCtx.has_open_cuts and goreCtx.has_open_cuts(mesh) and gore and gore.rebreak_cuts then
+          try(function() gore.rebreak_cuts(mesh) end)
+        end
         local ms = (os.clock() - started) * 1000
         if ms >= ((tune.gore or {}).slowMs or 15) then log(string.format("death ragdoll setup: %.0f ms (a frame of its own)", ms)) end
       end
@@ -4050,8 +4141,39 @@ local function tick()
         h and string.format("%.0f", h) or "?", h and h > 60 and " - NOT LYING, drop this fall" or ""))
     end
   elseif not sim and active then
-    goreCtx.on_end_safe(pawn, mesh)
-    tp.mark("death end")
+    -- A competing death show (e.g. Boss Challenge's generic death resolution after a clash bisection) can briefly
+    -- drop physics during the first 3 s while Eve is still dead at HP 0. Re-engage ragdoll and re-break open cuts
+    -- instead of calling on_end_safe (which would undo cuts and reattach her upper body).
+    local reSim = false
+    if not saved.manual and not saved.recovering and not takeoverCancelled and not screen.respawn and not screen.revived and not screen.press
+      and polls < 90 and (saved.reSimTries or 0) < 5 then
+      local pct = goreCtx.glass and try(function() return goreCtx.glass.bar_pct(true) end)
+      local hasOpenCuts = goreCtx.has_open_cuts and goreCtx.has_open_cuts(mesh)
+      if type(pct) == "number" and pct <= 0.0005
+        and (hasOpenCuts or hm.taken ~= nil or (tune.active or {}).animated == false) then
+        saved.reSimTries = (saved.reSimTries or 0) + 1
+        local ai = try(function() return mesh:GetAnimInstance() end)
+        if valid(ai) then try(function() ai:Montage_Stop(0, nil) end) end
+        if not hasOpenCuts then try(function() mesh:SetSimulatePhysics(true) end) end
+        try(function() mesh:SetAllBodiesBelowSimulatePhysics(FName("Bip001"), true, true) end)
+        if hasOpenCuts and not simulating() then
+          try(function() mesh:SetSimulatePhysics(true) end)
+          try(function() mesh:SetAllBodiesBelowSimulatePhysics(FName("Bip001"), true, true) end)
+        end
+        try(function() mesh:WakeAllRigidBodies() end)
+        sim = simulating()
+        if sim then
+          if hasOpenCuts and gore and gore.rebreak_cuts then try(function() gore.rebreak_cuts(mesh) end) end
+          reSim = true
+          log(string.format("ragdoll: physics dropped %.2f s into death (HP 0): re-engaged (%d/5)",
+            polls * POLL_MS / 1000, saved.reSimTries))
+        end
+      end
+    end
+    if not reSim then
+      goreCtx.on_end_safe(pawn, mesh)
+      tp.mark("death end")
+    end
   elseif not sim and after >= 0 then
     -- respawn window: the game may detach / move things again after our first recovery
     local chatty = respawned or after < AFTER_POLLS
@@ -4074,6 +4196,30 @@ local function tick()
         local ok = try(function() pawn.CharacterMovement:SetMovementMode(1, 0); return true end)
         log(string.format("revived in place: her movement was off for %.1f s, %.1f s after she got up%s, now walking%s",
           screen.stuck.POLLS * POLL_MS / 1000, after * POLL_MS / 1000, respawned and " (respawned)" or "", ok and "" or " (failed)"))
+      end
+      -- Rescue a stuck black camera fade after a WB Pump (R) revive / manual respawn once Eve is clearly alive and walking.
+      if after >= 60 and after % 5 == 0 then
+        local hpNow = goreCtx.glass and try(function() return goreCtx.glass.bar_pct(true) end)
+        if (mm == 1 or mm == 2) and type(hpNow) == "number" and hpNow > 0.05
+          and not death_screen() and not screen.photoLive then
+          local gs = goreCtx.statics()
+          local pcm = valid(gs) and try(function() return gs:GetPlayerCameraManager(pawn, 0) end)
+          local fading = valid(pcm) and try(function() return pcm.bEnableFading end) == true
+          local amt = fading and try(function() return pcm.FadeAmount end) or 0
+          if fading and type(amt) == "number" and amt >= 0.9 then
+            screen.blackFade = (screen.blackFade or 0) + 1
+            if screen.blackFade >= 9 then
+              screen.blackFade = 0
+              try(function() pcm:StopCameraFade() end)
+              try(function() pcm:SetManualCameraFade(0.0, { R = 0, G = 0, B = 0, A = 1 }, false) end)
+              log(string.format("recovery: cleared stuck black camera fade (%.2f) %.1f s after she got up", amt, after * POLL_MS / 1000))
+            end
+          else
+            screen.blackFade = nil
+          end
+        else
+          screen.blackFade = nil
+        end
       end
     end
     rel.follow(pawn, mesh)
@@ -4206,7 +4352,8 @@ local function forget_world(pawn)
   -- A reload can destroy the old UI before the new pawn ticks. Drop every transient revive-screen reference
   -- without reading it: the normal inactive-screen path would otherwise touch held/ghost widgets from the old world.
   screen.introLook, screen.fade, screen.rv, screen.youDieAt = nil, nil, {}, nil
-  screen.hudState, screen.hudStateAt = nil, nil
+  screen.hudState, screen.hudStateAt, screen.pressAt, screen.blackFade = nil, nil, nil, nil
+  hm.unloading = nil
   dead_hud.scans, dead_hud.found = 0, nil
   dead_hud.masterAt, dead_hud.masterTries = nil, nil
   -- the new level may still be streaming in: nothing from the pak for a few seconds more

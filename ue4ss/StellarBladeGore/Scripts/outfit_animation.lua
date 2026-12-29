@@ -1,7 +1,8 @@
 -- Outfit post-process animation and physics controls.
-return function(M, get_guards)
+return function(M, get_guards, get_ctx)
 local function try(...) local f = get_guards(); return f(...) end
 local function valid(...) local _, f = get_guards(); return f(...) end
+local function ctx() return get_ctx and get_ctx() or nil end
 -- the outfit's post-process AnimBP (CH_P_EVE_09_AnimBP) poses the rig's Dm- drivers after her arms and legs. A split
 -- half has too few other helpers, so some of its sinks are on drivers of the limbs it keeps (Dm-R-Trape, Dm-R-AX2-Root:
 -- "a sink ... a Dm- driver moves" in the harness): as those limbs flailed in the ragdoll the drivers carried the
@@ -58,19 +59,104 @@ function M.kawaii(mesh, on)
   return n, #names
 end
 
+M.rigoff, M.rigoffSeen, M.rigPending = {}, {}, {}
+
+local function rig_key(mesh)
+  return try(function() return mesh:GetAddress() end) or mesh
+end
+
+local function rig_cancel_pending(key)
+  local pending = M.rigPending
+  if not pending or #pending == 0 then return false end
+  local removed = false
+  for i = #pending, 1, -1 do
+    local list = pending[i].list
+    for j = #list, 1, -1 do
+      if list[j].key == key then table.remove(list, j); removed = true end
+    end
+    if #list == 0 then table.remove(pending, i) end
+  end
+  return removed
+end
+
 function M.rig(mesh, on)
   if not valid(mesh) then return false end
+  local key = rig_key(mesh)
+  M.rigoff = M.rigoff or {}
+  M.rigoffSeen = M.rigoffSeen or {}
+  if not on then
+    local wasPending = rig_cancel_pending(key)
+    -- Never record a component whose post-process AnimBP was already disabled before we touched it,
+    -- unless it is still disabled only because our own deferred re-enable was pending.
+    if not wasPending and not M.rigoffSeen[key] and try(function() return mesh.bDisablePostProcessBlueprint end) == true then
+      return true
+    end
+  end
   local ok = try(function() mesh:SetDisablePostProcessBlueprint(not on); return true end) == true
-  if not on and ok then M.rigoff = M.rigoff or {}; M.rigoff[#M.rigoff + 1] = mesh end
+  if not ok then
+    ok = try(function()
+      if mesh.bDisablePostProcessBlueprint ~= nil then
+        mesh.bDisablePostProcessBlueprint = not on
+        return true
+      end
+    end) == true
+  end
+  if not on and ok and not M.rigoffSeen[key] then
+    M.rigoffSeen[key] = true
+    M.rigoff[#M.rigoff + 1] = mesh
+  end
   return ok
 end
-function M.rig_back()
-  for _, m in ipairs(M.rigoff or {}) do M.rig(m, true) end
-  M.rigoff = {}
+
+function M.rig_back(delaySec)
+  local list = M.rigoff or {}
+  M.rigoff, M.rigoffSeen = {}, {}
+  if #list == 0 then return end
+  if type(delaySec) == "number" and delaySec > 0 then
+    local c = ctx()
+    local entries = {}
+    for _, m in ipairs(list) do
+      if valid(m) then
+        local held = c and c.keep and c.keep(m) or nil
+        entries[#entries + 1] = { key = rig_key(m), m = m, held = held }
+      end
+    end
+    if #entries > 0 then
+      M.rigPending = M.rigPending or {}
+      M.rigPending[#M.rigPending + 1] = { at = os.clock() + delaySec, list = entries }
+    end
+    return
+  end
+  for _, m in ipairs(list) do M.rig(m, true) end
+end
+
+function M.rig_tick()
+  local pending = M.rigPending
+  if not pending or #pending == 0 then return end
+  local now = os.clock()
+  local c = ctx()
+  local seen = M.rigoffSeen or {}
+  for i = #pending, 1, -1 do
+    local p = pending[i]
+    if now >= p.at then
+      table.remove(pending, i)
+      for _, it in ipairs(p.list) do
+        if not seen[it.key] then
+          local obj = nil
+          if it.held and c and c.held then
+            if c.held(it.held) and valid(it.held.obj) then obj = it.held.obj end
+          elseif not it.held and valid(it.m) then
+            obj = it.m
+          end
+          if obj then M.rig(obj, true) end
+        end
+      end
+    end
+  end
 end
 
 -- A new world can free old meshes and reuse object addresses. Drop references and derived state without probing them.
 function M.outfit_forget()
-  M.rigoff, M.kawaiiWas, M.kawaiiNodes = {}, {}, {}
+  M.rigoff, M.rigoffSeen, M.rigPending, M.kawaiiWas, M.kawaiiNodes = {}, {}, {}, {}, {}
 end
 end
