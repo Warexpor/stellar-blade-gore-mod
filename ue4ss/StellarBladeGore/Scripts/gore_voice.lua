@@ -105,7 +105,10 @@ function M.voice_death(pawn, mesh)
   vox.as = who and type(v.as) == "table" and v.as[who] or nil
   if vox.as then log("voice: she looks like " .. who .. ": her own recordings") end
   if v.enabled == false or v.cry == false then return end
-  if M.already_cut(mesh, "Bip001-Head") or (M.smashed and M.smashed.has and M.smashed.has(mesh, "Bip001-Spine1")) then
+  local c = get_ctx and get_ctx()
+  local earlyWaist = M.already_cut(mesh, "Bip001-Spine1")
+    and c and c.lethal_delay and (c.lethal_delay() or 0) >= 0.4
+  if M.already_cut(mesh, "Bip001-Head") or earlyWaist or (M.smashed and M.smashed.has and M.smashed.has(mesh, "Bip001-Spine1")) then
     vox.silence_pawn(pawn)
     log("voice: skipped (her head or upper body is already gone)")
     return

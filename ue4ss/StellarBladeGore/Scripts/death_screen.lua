@@ -18,7 +18,7 @@ end
 local SCREEN_FNS = { WB_Common_btn_1_Event_0 = "press", WB_Common_btn_2_Event_0 = "press", WB_Common_btn_1_Event = "press",
   WB_Common_btn_2_Event = "press", FinishPressAnimation = "press", FinishYouDieAnimation = "shown",
   RefreshState = "state" }
-function screen.reset() dead_hud.scans, dead_hud.made, dead_hud.found, dead_hud.masterTries, screen.rv.shown = 0, nil, nil, nil, nil; screen.seen, screen.vis, screen.gone, screen.press, screen.respawn, screen.revived, screen.last = false, false, false, false, false, false, nil; screen.frozen, screen.shown, screen.hpZero, screen.hpBack, screen.photoTook = false, false, false, 0, nil; screen.offSince, screen.shownAt, screen.introSound = nil, nil, nil; screen.hudState, screen.hudStateAt = nil, nil end
+function screen.reset() dead_hud.scans, dead_hud.made, dead_hud.found, dead_hud.masterTries, screen.rv.shown = 0, nil, nil, nil, nil; screen.seen, screen.vis, screen.gone, screen.press, screen.respawn, screen.revived, screen.last = false, false, false, false, false, false, nil; screen.frozen, screen.shown, screen.hpZero, screen.hpBack, screen.photoTook = false, false, false, 0, nil; screen.offSince, screen.shownAt, screen.introSound = nil, nil, nil; screen.hudState, screen.hudStateAt, screen.pressAt = nil, nil, nil end
 -- the death and revive screens kept hidden t s into the death: held (Shift+F4, photo mode), else as tune.deathScreen
 -- says: "game" when the game puts them up (at once), "delay" till tune.reviveAt s, "key" till Shift+F4 (or the pad
 -- combo) shows them. Customized Ragdoll support (tune.customizedRagdoll) puts them up as the game does, see-through
@@ -75,8 +75,10 @@ function screen.hook()
         end
         return
       end
-      -- (any time: a death the mod never saw is told by it, hm.dead_proof)
-      if what == "shown" then screen.youDieAt = os.clock() end
+      -- (any time: a death the mod never saw is told by it, hm.dead_proof; and a respawn/revive press
+      -- suppresses a late takeover even when a vanilla death animation played with active == false)
+      if what == "shown" then screen.youDieAt = os.clock()
+      elseif what == "press" then screen.pressAt = os.clock() end
       if not get_active() then return end
       if what == "shown" then
         if not screen.seen then log("death screen: " .. f) end

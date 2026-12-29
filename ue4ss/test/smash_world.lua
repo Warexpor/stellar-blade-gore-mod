@@ -94,7 +94,12 @@ function S.boot(settings)
     })
   end
   F.objects["/Game/Art/FX/MA/Enviroment/MI_A_Meat_01_1.MI_A_Meat_01_1"] = F.obj("Meat", "MaterialInstanceConstant")
-  local face = F.obj("Face", "SkeletalMeshComponent", { SkeletalMesh = F.obj("CH_P_EVE_Face", "SkeletalMesh") })
+  local face = F.obj("Face", "SkeletalMeshComponent", {
+    SkeletalMesh = F.obj("CH_P_EVE_Face", "SkeletalMesh"),
+    visible = true,
+    IsVisible = function(self) return self.visible end,
+    SetVisibility = function(self, b) self.visible = b end,
+  })
   face.GetBoneIndex, face.GetSocketLocation, face.GetSocketTransform = E.mesh.GetBoneIndex, E.mesh.GetSocketLocation, E.mesh.GetSocketTransform
   face.GetNumBones, face.GetBoneName, face.GetParentBone = E.mesh.GetNumBones, E.mesh.GetBoneName, E.mesh.GetParentBone
   face.hiddenBones = {}

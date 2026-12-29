@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.9
+
+- Fixed blunt smash freezes and respawn crashes on outfits using post-process AnimBPs such as XXTB (`XXTB_Core_ABP_C`) (`outfit_animation.lua`, `gore_smash.lua`, `gore.lua`):
+  - Disabled post-process AnimBPs (`SetDisablePostProcessBlueprint(true)`) strictly before calling `HideBoneByName` on smashed body, outfit, and master-posed slave components (and on hidden split pieces in `hide_gone`), while preserving components that already had post-process disabled.
+  - Reordered `cleanup_eve` so `UnHideBoneByName` and physics-asset recreation run before re-enabling post-process AnimBPs, deferring re-enable by 0.5 s (`M.rig_tick`) so fresh unit-scale bone transforms settle first (cancelled cleanly on world reload or a subsequent smash).
+  - Fixed a 0.8.8 torso-smash gap where `M.smashed.hide` only checked `q.c.face` (unset on torso smashes) instead of falling back to `M.face_of`, so Eve's JALI face mesh is now consistently hidden via `SetVisibility(false, false)` rather than `HideBoneByName` on both head and torso smashes.
+- Fixed `LowLevelFatalError: A FRenderResource was deleted without being released first!` crashes when taking map transitions such as the Great Desert to Xion elevator with a severed arm (`gore.lua`, `main.lua`):
+  - Hooked `ReceiveEndPlay`, `NotifyBP_ReleaseActor`, and `SBGameInstance:PreLoadMap` (fast-gated by `gore.has_any_overrides()`) to snapshot alive carried cuts first (`hm.carry_note`) and release all active skin-weight overrides (`x<addr>,0,1`), settled-piece copies, hanging constraints, and shared mesh sinks (`r`) before UE4 tears down components, while single-enemy unloads release only that enemy's overrides.
+- Fixed arm-restoration crashes at camps on CNS NvCloth outfits such as Lily's Wardrobe (`gore.lua`):
+  - Extended `M.skin_cut_cloth` to suspend `bDisableClothSimulation = true` on any skeletal mesh with `MeshClothingAssets` (not only Bayonetta) during active cuts and across `MeshInfoList` cloth components before `x` and `SetPhysicsAsset(pa, true)` in `cleanup_eve`, restoring original cloth state after cleanup.
+  - Deferred settled-piece copy destruction in `finish_piece_release` via `ExecuteWithDelay(0, ...)` (matching `gore_regrow.lua`'s stop-tick, stop-physics, detach, `M.ghostGen`-guarded pattern) instead of destroying cloth/physics-carrying clones synchronously in the same tick.
+- Fixed Boss Challenge clash-failure bisections (such as Raven's clash kill) reattaching Eve's upper body with an extra scream and twitch (`main.lua`, `gore_voice.lua`):
+  - Ran `gore.rebreak_cuts` unconditionally whenever `on_start`, `ragdoll_now`, or the deferred `rag.start` frame sees open cuts (even without `grabEnd`), refused `animated_death` whenever waist or head is already cut, and silenced duplicate `voice_death` cries when a waist cut already opened at least 0.4 s earlier.
+  - Guarded early death physics drops (`not sim and active` within the first 3 s at confirmed HP 0, without respawn/revive/button press) so a competing Boss Challenge death show stops its montage, re-engages ragdoll, and re-breaks cuts instead of prematurely running `on_end_safe` and undoing the bisection.
+- Fixed vanilla built-in death animations still triggering when **Animated Death Falls** (`active.animated`) is off, and fixed manual respawn (`R`) black screens with `deathScreen = "key"` (`death_screen.lua`, `main.lua`):
+  - Confirmed enemy-hit deaths with no ragdoll key via non-scripted death montages (when `active.animated == false`, stopping the active montage on takeover) and via HUD `CurrentState == 1` (`Dead`, after a 0.35 s grace), while excluding `CurrentState == 2` (`DeadRespawn`).
+  - Recorded death-screen button presses (`screen.pressAt`) even when `active == false` so pressing `R` suppresses late takeovers, and added a post-recovery rescue that clears a stuck black `PlayerCameraManager` fade once Eve is walking alive with HP > 5% and no death screen.
+
 ## 0.8.8
 
 - Fixed live-enemy mesh stretching and death seam triangle stretching when cutting enemies (`sbslice.c`, `gore.lua`, `enemies.lua`):
